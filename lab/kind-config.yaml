@@ -1,0 +1,8 @@
+# Single-node kind cluster for the nightshift lab.
+# One node is enough: we're testing the agent's reasoning, not scheduling.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: nightshift
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.33.1

@@ -1,0 +1,17 @@
+# demo:      the app the agent is responsible for. The only place it may ever write.
+# payments:  a dependency owned by "another team". The agent cannot read or touch it.
+# nightshift: where the agent's own identity (ServiceAccount) lives.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: payments
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: nightshift

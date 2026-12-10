@@ -1,0 +1,53 @@
+# The agent's identity and what it is allowed to do.
+#
+# Least privilege is enforced by Kubernetes, not by the agent's good behaviour:
+# even if the model asks for something dangerous, the API server says no.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nightshift-agent
+  namespace: nightshift
+---
+# Read-only access to the demo namespace. Bound now (POC step 2).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nightshift-reader
+  namespace: demo
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, events, services, endpoints, configmaps]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nightshift-reader
+  namespace: demo
+subjects:
+  - kind: ServiceAccount
+    name: nightshift-agent
+    namespace: nightshift
+roleRef:
+  kind: Role
+  name: nightshift-reader
+  apiGroup: rbac.authorization.k8s.io
+---
+# Write access, limited to patching Deployments in demo (that's all a rollback needs).
+# Defined now but deliberately NOT bound: it gets bound in POC step 3, when the
+# guarded executor exists.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nightshift-remediator
+  namespace: demo
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [patch, update]

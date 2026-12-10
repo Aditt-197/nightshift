@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Write a kubeconfig that authenticates as the agent's ServiceAccount, not as you.
+# The agent runs on your laptop for the POC; this is how it gets a least-privilege identity.
+# The token is short-lived (24h); re-run this script to refresh it.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out="${1:-agent.kubeconfig}"
+
+server=$(kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.server}')
+ca=$(kubectl config view --minify --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
+token=$(kubectl -n nightshift create token nightshift-agent --duration=24h)
+
+cat > "$out" <<KUBECONFIG
+apiVersion: v1
+kind: Config
+clusters:
+  - name: nightshift
+    cluster: {server: "$server", certificate-authority-data: "$ca"}
+users:
+  - name: nightshift-agent
+    user: {token: "$token"}
+contexts:
+  - name: nightshift-agent
+    context: {cluster: nightshift, user: nightshift-agent, namespace: demo}
+current-context: nightshift-agent
+KUBECONFIG
+chmod 600 "$out"
+echo "==> wrote $out (try: KUBECONFIG=$out kubectl get pods)"
