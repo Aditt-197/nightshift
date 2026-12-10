@@ -8,4 +8,7 @@
 # it can see (probe failures mentioning backend.payments, no recent rollout).
 set -euo pipefail
 kubectl -n payments scale deployment backend --replicas=0
-echo "==> decoy injected. Watch: kubectl -n demo get pods -w"
+# Readiness needs 2 failed probes 5s apart before a pod flips to unready,
+# so wait for that instead of letting `make status` look too early.
+echo "==> decoy injected, waiting for web pods to go unready (~10-20s)"
+kubectl -n demo wait pod -l app=web --for=condition=Ready=false --timeout=60s
