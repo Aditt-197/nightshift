@@ -1,5 +1,5 @@
 # nightshift lab shortcuts. Run `make help` to list them.
-.PHONY: help up down reset status rbac agent-kubeconfig fault-rollout fault-rollout-crash fault-decoy agent-setup model investigate run trace test
+.PHONY: help up down reset status rbac agent-kubeconfig fault-rollout fault-rollout-crash fault-decoy agent-setup model investigate run trace eval test
 
 help:            ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -35,6 +35,8 @@ investigate:     ## run the agent on a ticket: make investigate TICKET=INC-0001
 	$(VENV)/bin/nightshift investigate $(or $(TICKET),INC-0001)
 run:             ## investigate + propose + ask you + execute with guardrails
 	$(VENV)/bin/nightshift run $(or $(TICKET),INC-0001)
+eval:            ## POC eval: make eval RUNS=10 (about 40 min for 10 runs each)
+	$(VENV)/bin/nightshift eval --runs $(or $(RUNS),10)
 trace:           ## readable view of the newest audit log
 	$(VENV)/bin/nightshift trace
 test:            ## run the agent's unit tests (no model or cluster needed)

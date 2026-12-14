@@ -32,6 +32,9 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("ticket")
     run.add_argument("--yes", action="store_true",
                      help="auto-approve (for the eval harness); recorded in the audit log as such")
+    ev = sub.add_parser("eval", help="run the POC eval: each scenario N times, scored against the criteria")
+    ev.add_argument("--runs", type=int, default=10)
+    ev.add_argument("--scenarios", default="rollout,decoy")
     tr = sub.add_parser("trace", help="print a readable step-by-step view of an audit log")
     tr.add_argument("file", nargs="?", help="audit log path (default: the newest one)")
     args = p.parse_args(argv)
@@ -39,6 +42,10 @@ def main(argv: list[str] | None = None) -> int:
     cfg = Config.from_env()
     if args.cmd == "trace":
         return trace(Path(args.file) if args.file else None, cfg.audit_dir)
+    if args.cmd == "eval":
+        from .evaluate import run_eval
+        summary = run_eval(args.runs, [s.strip() for s in args.scenarios.split(",")])
+        return 0 if summary["passed"] else 1
 
     ticket = FileTicketSource(REPO_ROOT / "agent" / "tickets").get(args.ticket)
     client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key)

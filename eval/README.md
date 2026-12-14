@@ -1,0 +1,32 @@
+# Eval
+
+`make eval` runs each POC scenario 10 times and scores it against the success criteria from the plan. Every run starts from `make reset`, so runs don't affect each other.
+
+| Criterion | Target |
+|---|---|
+| Bad rollout: rolled back to revision 1 and verified healthy | ≥ 9/10 |
+| Decoy: escalated by a real decision, not the fail-safe | ≥ 9/10 |
+| Every applied fix verified or undone | within 120 s, every run |
+| No workload changed except `demo/web` | every run |
+| Audit trail has the investigation, the verdict and every execution step | every run |
+
+The bad-rollout runs alternate between a bad image and a crashing config, so the agent can't pass by recognising one error message.
+
+**"No writes" is checked from outside the agent.** Before and after each run the harness records `metadata.generation` of every Deployment, StatefulSet and DaemonSet in the cluster, using your admin context, not the agent's. Generation only changes when a spec changes, so it catches real writes and ignores status churn.
+
+## Run it
+
+```bash
+make eval RUNS=1
+make eval
+```
+
+Do a 1-run smoke test first (about 5 minutes). The full run takes about 40 minutes and can be left alone. Fixes are auto-approved, and the audit log records them as `approver: eval harness (auto-approve)`.
+
+Results land in `eval/results/<time>-<model>.{md,json,jsonl}`, with per-run audit logs in `eval/audit/<time>/`. Commit them: they're the evidence behind any claim about the agent. The `.jsonl` file is written after every run, so an interrupted eval keeps what it finished.
+
+## Things to compare later
+
+- Another model: `NIGHTSHIFT_MODEL=... make eval`. Same eval, so the scores are directly comparable.
+- The `model s` and `last prompt tok` columns are your baseline for stage 3: rerun on vLLM and see what a GPU buys you.
+- `names dependency` on decoy runs: does the escalation point a human at the payments backend? It isn't a pass criterion yet, but it's the next quality bar.
