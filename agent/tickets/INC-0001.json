@@ -1,0 +1,7 @@
+{
+  "id": "INC-0001",
+  "title": "web pods not ready in demo",
+  "description": "Monitoring alert: deployment demo/web has pods that are not Ready. Raised automatically at 03:12. No other details.",
+  "namespace": "demo",
+  "service": "web"
+}

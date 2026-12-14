@@ -3,3 +3,6 @@ __pycache__/
 .venv/
 .env
 *.kubeconfig
+audit/
+*.egg-info/
+.pytest_cache/

@@ -1,0 +1,22 @@
+[project]
+name = "nightshift"
+version = "0.1.0"
+description = "First-line 24/7 ops agent for Kubernetes clusters"
+requires-python = ">=3.11"
+dependencies = [
+  "openai>=1.50",   # used only as a client for any OpenAI-compatible server (Ollama, vLLM, LiteLLM...)
+  "pydantic>=2.6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+nightshift = "nightshift.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["nightshift"]
