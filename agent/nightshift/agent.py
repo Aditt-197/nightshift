@@ -13,7 +13,10 @@ explicitly concludes one, with evidence.
 from __future__ import annotations
 
 import json
+import re
 import time
+from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Literal
 
 from openai import OpenAI
@@ -59,7 +62,8 @@ VERDICT_TOOL = {"type": "function", "function": {
             "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
             "summary": {"type": "string", "description": "One or two sentences for the human reading the ticket"},
             "evidence": {"type": "array", "items": {"type": "string"},
-                         "description": "Specific observations from tool output that support the decision"},
+                         "description": "Specific observations from tool output, each a short single line "
+                                        "(quote the key part, not whole tables)"},
         },
         "required": ["decision", "confidence", "summary", "evidence"],
     },
@@ -85,6 +89,53 @@ class Verdict(BaseModel):
     def forced_escalation(cls, reason: str) -> "Verdict":
         return cls(decision="escalate", confidence="low", summary=f"Agent could not reach a verdict: {reason}",
                    evidence=[], forced=True)
+
+
+@dataclass
+class RecoveredCall:
+    """A tool call the model wrote as text instead of as a structured call."""
+    id: str
+    name: str
+    arguments: str
+
+    @property
+    def function(self):
+        return SimpleNamespace(name=self.name, arguments=self.arguments)
+
+    def model_dump(self):
+        return {"id": self.id, "type": "function", "function": {"name": self.name, "arguments": self.arguments}}
+
+
+_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+
+def recover_text_tool_call(content: str | None, tool_names: set[str]) -> RecoveredCall | None:
+    """Small models sometimes write a tool call into their reply text instead of emitting a
+    structured call (often when the arguments are long or contain odd characters, which can
+    trip up the server's tool-call parser). Recover the two shapes seen in practice:
+
+        <tool_call>{"name": "submit_verdict", "arguments": {...}}</tool_call>   (Qwen's native format)
+        submit_verdict {...}   or   submit_verdict({...})
+    """
+    if not content:
+        return None
+    text = _THINK_RE.sub("", content)
+    decoder = json.JSONDecoder()
+    for m in re.finditer(r"\{", text):
+        try:
+            obj, _ = decoder.raw_decode(text, m.start())
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        if obj.get("name") in tool_names and isinstance(obj.get("arguments"), (dict, str)):
+            args = obj["arguments"]
+            return RecoveredCall("recovered_0", obj["name"], args if isinstance(args, str) else json.dumps(args))
+        before = text[:m.start()].rstrip().rstrip("(").rstrip()
+        name = re.search(r"([A-Za-z_]+)$", before)
+        if name and name.group(1) in tool_names:
+            return RecoveredCall("recovered_0", name.group(1), json.dumps(obj))
+    return None
 
 
 def investigate(ticket: Ticket, client: OpenAI, model: str, toolbox: Toolbox,
@@ -119,7 +170,14 @@ def investigate(ticket: Ticket, client: OpenAI, model: str, toolbox: Toolbox,
         audit.write("model_call", step=step, latency_s=round(latency, 3), usage=usage,
                     content=msg.content, tool_calls=[(c.function.name, c.function.arguments) for c in msg.tool_calls or []])
 
-        if not msg.tool_calls:
+        calls = list(msg.tool_calls or [])
+        if not calls:
+            recovered = recover_text_tool_call(msg.content, {t["function"]["name"] for t in step_tools})
+            if recovered:
+                audit.write("recovered_tool_call", step=step, tool=recovered.name, arguments=recovered.arguments)
+                calls = [recovered]
+
+        if not calls:
             # Small models sometimes answer in prose. Nudge them back to the tools.
             nudges += 1
             if nudges > max_nudges:
@@ -128,10 +186,10 @@ def investigate(ticket: Ticket, client: OpenAI, model: str, toolbox: Toolbox,
             messages.append({"role": "user", "content": "Use the tools to investigate, then call submit_verdict."})
             continue
 
-        messages.append({"role": "assistant", "content": msg.content or "",
-                         "tool_calls": [c.model_dump() for c in msg.tool_calls]})
+        messages.append({"role": "assistant", "content": "" if not msg.tool_calls else (msg.content or ""),
+                         "tool_calls": [c.model_dump() for c in calls]})
 
-        for call in msg.tool_calls:
+        for call in calls:
             name = call.function.name
             try:
                 args = json.loads(call.function.arguments or "{}")

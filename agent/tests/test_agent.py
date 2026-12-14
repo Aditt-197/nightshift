@@ -71,3 +71,33 @@ def test_last_step_offers_only_the_verdict_tool(tmp_path):
     assert [t["function"]["name"] for t in client.requests[-1]["tools"]] == ["submit_verdict"]
     assert "last step" in client.requests[-1]["messages"][-1]["content"]
     assert v.decision == "escalate" and not v.forced
+
+
+ROLLBACK_ARGS = {"decision": "rollback", "deployment": "web", "rollback_to_revision": 1, "confidence": "high",
+                 "summary": "rev 2 has a bad image", "evidence": ["web-86f5 rev 2 image nginx:1.27.9-alpinee {not found}"]}
+
+
+def test_verdict_written_as_text_is_recovered(tmp_path):
+    # The exact shape seen from qwen3:8b on Ollama: "submit_verdict {json}" in the reply text.
+    v, events, _ = run(["submit_verdict " + json.dumps(ROLLBACK_ARGS)], tmp_path)
+    assert v.decision == "rollback" and v.rollback_to_revision == 1 and not v.forced
+    assert "recovered_tool_call" in events
+
+
+def test_qwen_native_tool_call_tags_with_thinking_are_recovered(tmp_path):
+    text = ("<think>Rev 2 {the new one} is broken, so roll back.</think>\n<tool_call>\n"
+            + json.dumps({"name": "submit_verdict", "arguments": ROLLBACK_ARGS}) + "\n</tool_call>")
+    v, _, _ = run([text], tmp_path)
+    assert v.decision == "rollback" and not v.forced
+
+
+def test_recovered_read_tool_runs_too(tmp_path):
+    v, events, _ = run(['get_rollout_history({"deployment": "web"})',
+                        [C("submit_verdict", {"decision": "escalate", "confidence": "low", "summary": "s",
+                                              "evidence": []})]], tmp_path)
+    assert events.count("tool_call") == 1
+
+
+def test_json_that_is_not_a_tool_call_still_nudges(tmp_path):
+    v, events, _ = run(['The status is {"ready": 3}', "hmm", "hmm"], tmp_path)
+    assert v.forced and "recovered_tool_call" not in events

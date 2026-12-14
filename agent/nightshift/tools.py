@@ -87,14 +87,16 @@ READ_ONLY_TOOLS: list[Tool] = [
     ),
     Tool(
         "describe_pod",
-        "Detailed state of one pod: container states, probe config, and its recent events.",
+        "Detailed state of one pod: container states, probe config, and its recent events. "
+        "Needs an exact pod name from list_pods.",
         {"type": "object", "properties": {"pod": {"type": "string"}}, "required": ["pod"],
          "additionalProperties": False},
         lambda a, ns: ["-n", ns, "describe", "pod", _name(a.get("pod"), "pod name")],
     ),
     Tool(
         "get_pod_logs",
-        "Last 50 log lines of a pod's container. Use previous=true for the last crashed container.",
+        "Last 50 log lines of a pod's container (exact name from list_pods). "
+        "Use previous=true for the last crashed container.",
         {"type": "object", "properties": {"pod": {"type": "string"}, "previous": {"type": "boolean"}},
          "required": ["pod"], "additionalProperties": False},
         lambda a, ns: ["-n", ns, "logs", _name(a.get("pod"), "pod name"), "--tail=50"]

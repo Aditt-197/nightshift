@@ -85,6 +85,8 @@ def trace(path: Path | None, audit_dir: Path) -> int:
         elif ev == "tool_call":
             out = (r.get("output") or "").strip().splitlines()
             print(f"  -> {r['tool']}: {len(out)} lines, first: {_short(out[0] if out else '', 150)}")
+        elif ev == "recovered_tool_call":
+            print(f"  -> RECOVERED {r['tool']} from the model's text (it didn't use a structured tool call)")
         elif ev == "duplicate_call":
             print(f"  -> DUPLICATE {r['tool']} {r['args']} (not re-run)")
         elif ev == "verdict_rejected":
