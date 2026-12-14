@@ -76,7 +76,7 @@ class Outcome:
     status: Status
     detail: str
     plan: Plan | None = None
-    seconds: float = 0.0
+    seconds: float = 0.0          # from apply to verified/undone: the number the 120s target is about
     steps: list[str] = field(default_factory=list)
 
 
@@ -181,7 +181,6 @@ class Executor:
     # -- entry point -----------------------------------------------------------
 
     def execute(self, verdict: Verdict, approve: Callable[[Plan], bool], approver: str) -> Outcome:
-        t0 = self.clock()
         out = Outcome("escalated", "")
 
         if verdict.decision == "escalate":
@@ -208,11 +207,12 @@ class Executor:
                   patch_paths=[op["path"] for op in plan.patch])
 
         # 4. Approval
+        asked = self.clock()
         if not approve(plan):
             out.status, out.detail = "declined", f"declined by {approver}"
             self._log(out, "declined", approver=approver)
             return out
-        self._log(out, "approved", approver=approver)
+        self._log(out, "approved", approver=approver, waited_s=round(self.clock() - asked, 1))
 
         # 5. Dry run
         try:
@@ -223,8 +223,10 @@ class Executor:
             return out
         self._log(out, "dry_run_ok")
 
-        # 6. Apply. The health deadline starts now.
-        deadline = self.clock() + self.health_timeout_s
+        # 6. Apply. The health deadline (and the timer we report) starts now,
+        # so time spent waiting for a human to approve doesn't count against it.
+        t0 = self.clock()
+        deadline = t0 + self.health_timeout_s
         self._patch(plan.deployment, plan.patch, dry_run=False)
         self._log(out, "applied")
 

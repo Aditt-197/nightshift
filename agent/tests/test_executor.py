@@ -138,3 +138,14 @@ def test_unhealthy_after_apply_is_undone_within_deadline(tmp_path):
 def test_blast_radius_rejects_other_paths():
     with pytest.raises(ValueError, match="disallowed"):
         Executor._check_blast_radius([{"op": "replace", "path": "/spec/replicas", "value": 0}])
+
+
+def test_time_waiting_for_approval_does_not_count(tmp_path):
+    c = FakeCluster()
+    ex = make(tmp_path, c)
+
+    def slow_human(plan):
+        ex.sleep(300)          # human takes 5 minutes to answer
+        return True
+    out = ex.execute(rollback(), slow_human, "test")
+    assert out.status == "verified" and out.seconds < 120
