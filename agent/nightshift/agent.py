@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Literal
 
-from openai import OpenAI
+from openai import APIError, OpenAI
 from pydantic import BaseModel, ValidationError, model_validator
 
 from .audit import AuditLog
@@ -83,6 +83,8 @@ class Verdict(BaseModel):
     def rollback_needs_target(self):
         if self.decision == "rollback" and (not self.deployment or not self.rollback_to_revision):
             raise ValueError("a rollback verdict needs both deployment and rollback_to_revision")
+        if self.decision == "escalate":
+            self.rollback_to_revision = None   # models sometimes fill it in anyway; it means nothing here
         return self
 
     @classmethod
@@ -163,7 +165,16 @@ def investigate(ticket: Ticket, client: OpenAI, model: str, toolbox: Toolbox,
             messages.append({"role": "user", "content": "You have 3 steps left. Wrap up and call submit_verdict soon."})
 
         t0 = time.perf_counter()
-        resp = client.chat.completions.create(model=model, messages=messages, tools=step_tools, temperature=0)
+        try:
+            resp = client.chat.completions.create(model=model, messages=messages, tools=step_tools, temperature=0)
+        except APIError as e:
+            # The model server is down, overloaded or timed out. That's an outage, not a
+            # decision: fail safe to escalation, and say why in the audit log.
+            audit.write("model_error", step=step, error=f"{type(e).__name__}: {e}",
+                        latency_s=round(time.perf_counter() - t0, 3))
+            verdict = Verdict.forced_escalation(f"model unavailable ({type(e).__name__})")
+            audit.write("verdict", **verdict.model_dump())
+            return verdict
         latency = time.perf_counter() - t0
         msg = resp.choices[0].message
         usage = resp.usage.model_dump() if resp.usage else None

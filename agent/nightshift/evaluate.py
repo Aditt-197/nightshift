@@ -213,7 +213,7 @@ def markdown(summary: dict, results: list[RunResult], started: str) -> str:
 
 def run_eval(runs: int, scenarios: list[str], log: Callable[[str], None] = print) -> dict:
     cfg = Config.from_env()
-    client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key)
+    client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key, timeout=cfg.model_timeout_s, max_retries=1)
     started = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     stem = RESULTS_DIR / f"{started}-{cfg.model.replace(':', '-').replace('/', '-')}"

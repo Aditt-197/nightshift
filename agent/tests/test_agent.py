@@ -101,3 +101,29 @@ def test_recovered_read_tool_runs_too(tmp_path):
 def test_json_that_is_not_a_tool_call_still_nudges(tmp_path):
     v, events, _ = run(['The status is {"ready": 3}', "hmm", "hmm"], tmp_path)
     assert v.forced and "recovered_tool_call" not in events
+
+
+def test_model_outage_fails_safe_to_escalation(tmp_path):
+    from openai import APIError
+
+    class FakeTimeout(APIError):
+        def __init__(self):
+            Exception.__init__(self, "Request timed out.")
+
+    class Down(FakeClient):
+        def _create(self, **kwargs):
+            raise FakeTimeout()
+    client = Down([])
+    client.chat.completions.create = client._create
+    tb = Toolbox(lambda args: "x", "demo")
+    audit = AuditLog(tmp_path, "T")
+    v = investigate(TICKET, client, "fake", tb, audit)
+    events = [json.loads(l)["event"] for l in audit.path.read_text().splitlines()]
+    assert v.decision == "escalate" and v.forced and "model unavailable" in v.summary
+    assert events == ["start", "model_error", "verdict"]
+
+
+def test_escalate_drops_meaningless_revision():
+    from nightshift.agent import Verdict
+    v = Verdict(decision="escalate", rollback_to_revision=1, confidence="low", summary="s", evidence=[])
+    assert v.rollback_to_revision is None

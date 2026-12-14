@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if summary["passed"] else 1
 
     ticket = FileTicketSource(REPO_ROOT / "agent" / "tickets").get(args.ticket)
-    client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key)
+    client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key, timeout=cfg.model_timeout_s, max_retries=1)
     toolbox = Toolbox(kubectl_runner(cfg.kubeconfig), cfg.namespace)
     audit = AuditLog(cfg.audit_dir, ticket.id)
 
@@ -119,6 +119,8 @@ def trace(path: Path | None, audit_dir: Path) -> int:
         elif ev == "tool_call":
             out = (r.get("output") or "").strip().splitlines()
             print(f"  -> {r['tool']}: {len(out)} lines, first: {_short(out[0] if out else '', 150)}")
+        elif ev == "model_error":
+            print(f"  -> MODEL ERROR: {r['error']}")
         elif ev == "recovered_tool_call":
             print(f"  -> RECOVERED {r['tool']} from the model's text (it didn't use a structured tool call)")
         elif ev == "duplicate_call":

@@ -17,6 +17,7 @@ class Config:
     model_url: str      # any OpenAI-compatible /v1 endpoint
     model: str          # model name as that server knows it
     api_key: str        # Ollama ignores it; hosted APIs need it
+    model_timeout_s: float  # per model call; a laptop model takes 10-30s, so 180s means something is wrong
     kubeconfig: Path    # the AGENT's kubeconfig (lab/agent.kubeconfig), never yours
     namespace: str      # the only namespace the agent looks at
     max_steps: int      # hard cap on tool calls per investigation
@@ -29,6 +30,7 @@ class Config:
             model_url=e("NIGHTSHIFT_MODEL_URL", "http://localhost:11434/v1"),
             model=e("NIGHTSHIFT_MODEL", "qwen3:8b"),
             api_key=e("NIGHTSHIFT_API_KEY", "not-needed"),
+            model_timeout_s=float(e("NIGHTSHIFT_MODEL_TIMEOUT", "180")),
             kubeconfig=Path(e("NIGHTSHIFT_KUBECONFIG", str(REPO_ROOT / "lab" / "agent.kubeconfig"))),
             namespace=e("NIGHTSHIFT_NAMESPACE", "demo"),
             max_steps=int(e("NIGHTSHIFT_MAX_STEPS", "12")),
