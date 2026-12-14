@@ -18,8 +18,11 @@ check yes get   pods/log      demo
 check yes list  events        demo
 check yes get   deployments   demo
 check yes list  replicasets   demo
-# What it must not do (yet, or ever)
-check no  patch  deployments  demo      # bound in step 3
+check yes patch deployments   demo      # the one write permission (POC step 3)
+# What it must never do
+check no  update deployments  demo
+check no  delete deployments  demo
+check no  patch  replicasets  demo
 check no  delete pods         demo
 check no  create pods         demo
 check no  get    secrets      demo

@@ -40,8 +40,7 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
 ---
 # Write access, limited to patching Deployments in demo (that's all a rollback needs).
-# Defined now but deliberately NOT bound: it gets bound in POC step 3, when the
-# guarded executor exists.
+# Bound at the bottom of this file (POC step 3).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -50,4 +49,20 @@ metadata:
 rules:
   - apiGroups: [apps]
     resources: [deployments]
-    verbs: [patch, update]
+    verbs: [patch]
+---
+# POC step 3: the guarded executor exists, so the agent may now patch Deployments
+# in demo. This is the agent's only write permission anywhere.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nightshift-remediator
+  namespace: demo
+subjects:
+  - kind: ServiceAccount
+    name: nightshift-agent
+    namespace: nightshift
+roleRef:
+  kind: Role
+  name: nightshift-remediator
+  apiGroup: rbac.authorization.k8s.io

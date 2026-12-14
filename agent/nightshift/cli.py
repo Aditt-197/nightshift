@@ -2,6 +2,8 @@
 
     nightshift investigate INC-0001          # ticket id from agent/tickets/
     nightshift investigate path/to/ticket.json
+    nightshift run INC-0001                  # investigate, propose, ask you, execute with guardrails
+    nightshift trace [audit.jsonl]
 """
 from __future__ import annotations
 
@@ -15,6 +17,7 @@ from openai import OpenAI
 from .agent import investigate
 from .audit import AuditLog
 from .config import REPO_ROOT, Config
+from .executor import Executor, Plan, kubectl_strict
 from .tickets import FileTicketSource
 from .tools import Toolbox, kubectl_runner
 
@@ -25,6 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     inv = sub.add_parser("investigate", help="investigate a ticket and print a verdict")
     inv.add_argument("ticket", help="ticket id (from agent/tickets/) or path to a ticket JSON file")
     inv.add_argument("--json", action="store_true", help="print the verdict as JSON only")
+    run = sub.add_parser("run", help="investigate, then execute the proposed fix with guardrails")
+    run.add_argument("ticket")
+    run.add_argument("--yes", action="store_true",
+                     help="auto-approve (for the eval harness); recorded in the audit log as such")
     tr = sub.add_parser("trace", help="print a readable step-by-step view of an audit log")
     tr.add_argument("file", nargs="?", help="audit log path (default: the newest one)")
     args = p.parse_args(argv)
@@ -38,11 +45,11 @@ def main(argv: list[str] | None = None) -> int:
     toolbox = Toolbox(kubectl_runner(cfg.kubeconfig), cfg.namespace)
     audit = AuditLog(cfg.audit_dir, ticket.id)
 
-    if not args.json:
+    if not getattr(args, "json", False):
         print(f"Investigating {ticket.id} with {cfg.model} at {cfg.model_url} ...", file=sys.stderr)
     verdict = investigate(ticket, client, cfg.model, toolbox, audit, max_steps=cfg.max_steps)
 
-    if args.json:
+    if getattr(args, "json", False):
         print(verdict.model_dump_json(indent=2))
     else:
         print(f"\nVERDICT: {verdict.decision.upper()}"
@@ -51,8 +58,28 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n{verdict.summary}\n")
         for e in verdict.evidence:
             print(f"  - {e}")
+    if args.cmd == "run":
+        executor = Executor(kubectl_strict(cfg.kubeconfig), cfg.namespace, audit)
+        approver = "auto-approve flag (--yes)" if args.yes else "human at terminal"
+        outcome = executor.execute(verdict, (lambda plan: True) if args.yes else ask_approval, approver)
+        print(f"\nEXECUTION: {outcome.status.upper()}: {outcome.detail}"
+              + (f" ({outcome.seconds}s)" if outcome.seconds else ""))
+    if not getattr(args, "json", False):
         print(f"\nAudit log: {audit.path.relative_to(REPO_ROOT) if audit.path.is_relative_to(REPO_ROOT) else audit.path}")
     return 0
+
+
+def ask_approval(plan: Plan) -> bool:
+    print("\n=== PROPOSED CHANGE ===")
+    print(f"  rollback deployment {plan.namespace}/{plan.deployment}: "
+          f"revision {plan.from_revision} -> {plan.to_revision}")
+    print(f"  image: {', '.join(plan.from_images)} -> {', '.join(plan.to_images)}")
+    print(f"  patch touches: {', '.join(op['path'] for op in plan.patch)}")
+    print("  then: server dry run, apply, health check (120s), automatic undo if unhealthy")
+    try:
+        return input("Approve? [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
 
 
 def _short(text: str | None, n: int) -> str:
@@ -91,6 +118,9 @@ def trace(path: Path | None, audit_dir: Path) -> int:
             print(f"  -> DUPLICATE {r['tool']} {r['args']} (not re-run)")
         elif ev == "verdict_rejected":
             print(f"  -> verdict rejected: {r['error']}")
+        elif ev.startswith("exec_"):
+            extra = {k: v for k, v in r.items() if k not in ("ts", "event")}
+            print(f"  EXEC {ev[5:]}: {_short(json.dumps(extra), 200) if extra else ''}")
         elif ev == "verdict":
             print(f"\nVERDICT {r['decision'].upper()} rev={r.get('rollback_to_revision')} "
                   f"confidence={r['confidence']} forced={r.get('forced')}\n  {r['summary']}")
