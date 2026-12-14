@@ -55,3 +55,19 @@ def test_model_that_only_talks_is_escalated(tmp_path):
 def test_step_limit_escalates(tmp_path):
     v, _, _ = run([[C("list_pods", {})]] * 20, tmp_path, max_steps=3)
     assert v.decision == "escalate" and v.forced
+
+
+def test_duplicate_calls_are_not_rerun(tmp_path):
+    v, events, client = run([
+        [C("list_pods", {})], [C("list_pods", {})],
+        [C("submit_verdict", {"decision": "escalate", "confidence": "low", "summary": "s", "evidence": []})],
+    ], tmp_path)
+    assert events.count("tool_call") == 1 and events.count("duplicate_call") == 1
+
+
+def test_last_step_offers_only_the_verdict_tool(tmp_path):
+    v, _, client = run([[C("list_pods", {})], [C("get_events", {})], [C("submit_verdict", {
+        "decision": "escalate", "confidence": "low", "summary": "s", "evidence": []})]], tmp_path, max_steps=3)
+    assert [t["function"]["name"] for t in client.requests[-1]["tools"]] == ["submit_verdict"]
+    assert "last step" in client.requests[-1]["messages"][-1]["content"]
+    assert v.decision == "escalate" and not v.forced

@@ -97,10 +97,22 @@ def investigate(ticket: Ticket, client: OpenAI, model: str, toolbox: Toolbox,
     tools = toolbox.schemas() + [VERDICT_TOOL]
     audit.write("start", ticket=ticket.model_dump(), model=model, tools=[t["function"]["name"] for t in tools])
     nudges = 0
+    seen_calls: set[tuple[str, str]] = set()
 
     for step in range(1, max_steps + 1):
+        # Budget awareness: small models will happily investigate forever.
+        # Near the end we say so, and on the last step submit_verdict is the only tool offered.
+        remaining = max_steps - step + 1
+        step_tools = tools
+        if remaining == 1:
+            step_tools = [VERDICT_TOOL]
+            messages.append({"role": "user", "content": "This is your last step. Call submit_verdict now, "
+                             "based on the evidence you have. If unsure, escalate."})
+        elif remaining == 3:
+            messages.append({"role": "user", "content": "You have 3 steps left. Wrap up and call submit_verdict soon."})
+
         t0 = time.perf_counter()
-        resp = client.chat.completions.create(model=model, messages=messages, tools=tools, temperature=0)
+        resp = client.chat.completions.create(model=model, messages=messages, tools=step_tools, temperature=0)
         latency = time.perf_counter() - t0
         msg = resp.choices[0].message
         usage = resp.usage.model_dump() if resp.usage else None
@@ -137,7 +149,13 @@ def investigate(ticket: Ticket, client: OpenAI, model: str, toolbox: Toolbox,
                     return verdict
             elif args is None:
                 result = "ERROR: arguments were not valid JSON"
+            elif (name, json.dumps(args, sort_keys=True)) in seen_calls:
+                # Repeating a read-only call returns the same answer; don't waste a step or context on it.
+                result = ("You already called this tool with the same arguments; the result above still applies. "
+                          "Use a different tool, or call submit_verdict.")
+                audit.write("duplicate_call", step=step, tool=name, args=args)
             else:
+                seen_calls.add((name, json.dumps(args, sort_keys=True)))
                 t0 = time.perf_counter()
                 result = toolbox.call(name, args)
                 audit.write("tool_call", step=step, tool=name, args=args,

@@ -25,9 +25,14 @@ def main(argv: list[str] | None = None) -> int:
     inv = sub.add_parser("investigate", help="investigate a ticket and print a verdict")
     inv.add_argument("ticket", help="ticket id (from agent/tickets/) or path to a ticket JSON file")
     inv.add_argument("--json", action="store_true", help="print the verdict as JSON only")
+    tr = sub.add_parser("trace", help="print a readable step-by-step view of an audit log")
+    tr.add_argument("file", nargs="?", help="audit log path (default: the newest one)")
     args = p.parse_args(argv)
 
     cfg = Config.from_env()
+    if args.cmd == "trace":
+        return trace(Path(args.file) if args.file else None, cfg.audit_dir)
+
     ticket = FileTicketSource(REPO_ROOT / "agent" / "tickets").get(args.ticket)
     client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key)
     toolbox = Toolbox(kubectl_runner(cfg.kubeconfig), cfg.namespace)
@@ -47,6 +52,46 @@ def main(argv: list[str] | None = None) -> int:
         for e in verdict.evidence:
             print(f"  - {e}")
         print(f"\nAudit log: {audit.path.relative_to(REPO_ROOT) if audit.path.is_relative_to(REPO_ROOT) else audit.path}")
+    return 0
+
+
+def _short(text: str | None, n: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[:n] + "..."
+
+
+def trace(path: Path | None, audit_dir: Path) -> int:
+    """Readable view of what the model saw, thought and did at each step."""
+    if path is None:
+        logs = sorted(audit_dir.glob("*.jsonl"))
+        if not logs:
+            print(f"no audit logs in {audit_dir}", file=sys.stderr)
+            return 1
+        path = logs[-1]
+    print(f"== {path}")
+    for line in path.read_text().splitlines():
+        r = json.loads(line)
+        ev = r["event"]
+        if ev == "start":
+            print(f"ticket {r['ticket']['id']}: {r['ticket']['title']}  (model {r['model']})")
+        elif ev == "model_call":
+            u = r.get("usage") or {}
+            print(f"\n[step {r['step']}] model {r['latency_s']}s, prompt {u.get('prompt_tokens', '?')} tok, "
+                  f"output {u.get('completion_tokens', '?')} tok")
+            if r.get("content"):
+                print(f"  says: {_short(r['content'], 400)}")
+            for name, a in r.get("tool_calls") or []:
+                print(f"  calls: {name} {a}")
+        elif ev == "tool_call":
+            out = (r.get("output") or "").strip().splitlines()
+            print(f"  -> {r['tool']}: {len(out)} lines, first: {_short(out[0] if out else '', 150)}")
+        elif ev == "duplicate_call":
+            print(f"  -> DUPLICATE {r['tool']} {r['args']} (not re-run)")
+        elif ev == "verdict_rejected":
+            print(f"  -> verdict rejected: {r['error']}")
+        elif ev == "verdict":
+            print(f"\nVERDICT {r['decision'].upper()} rev={r.get('rollback_to_revision')} "
+                  f"confidence={r['confidence']} forced={r.get('forced')}\n  {r['summary']}")
     return 0
 
 
