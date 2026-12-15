@@ -1,5 +1,5 @@
 # nightshift lab shortcuts. Run `make help` to list them.
-.PHONY: help up down reset status rbac agent-kubeconfig fault-rollout fault-rollout-crash fault-decoy agent-setup model investigate run trace eval test
+.PHONY: help up down reset status rbac agent-kubeconfig fault-rollout fault-rollout-crash fault-decoy agent-setup model investigate run trace eval test bench-laptop
 
 help:            ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -41,3 +41,7 @@ trace:           ## readable view of the newest audit log
 	$(VENV)/bin/nightshift trace
 test:            ## run the agent's unit tests (no model or cluster needed)
 	$(VENV)/bin/python -m pytest -q agent/tests
+
+# --- gpu -----------------------------------------------------------------
+bench-laptop:    ## benchmark the local Ollama model (baseline for the GPU)
+	$(VENV)/bin/python gpu/bench.py --url http://localhost:11434/v1 --model $(MODEL) --label mac-ollama --skip-concurrency --prompt-lengths 256 1024 4096 8192
