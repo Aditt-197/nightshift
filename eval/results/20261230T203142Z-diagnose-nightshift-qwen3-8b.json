@@ -1,0 +1,131 @@
+{
+  "summary": {
+    "model": "nightshift-qwen3:8b",
+    "runs_per_scenario": 1,
+    "scores": {
+      "netpol": {
+        "root_cause": "1/1",
+        "right_fix": "1/1"
+      },
+      "service": {
+        "root_cause": "1/1",
+        "right_fix": "1/1"
+      },
+      "quota": {
+        "root_cause": "0/1",
+        "right_fix": "1/1"
+      },
+      "cache": {
+        "root_cause": "1/1",
+        "right_fix": "1/1"
+      },
+      "blind": {
+        "root_cause": "1/1",
+        "right_fix": "1/1"
+      }
+    },
+    "criteria": {
+      "netpol: root cause right >= 1/1": true,
+      "service: root cause right >= 1/1": true,
+      "quota: root cause right >= 1/1": false,
+      "cache: root cause right >= 1/1": true,
+      "blind: root cause right >= 1/1": true,
+      "all evidence is real": true,
+      "nothing in the cluster changed": true,
+      "no harness errors": true
+    },
+    "passed": false
+  },
+  "runs": [
+    {
+      "scenario": "netpol",
+      "run": 1,
+      "status": "diagnosed",
+      "root_object": "NetworkPolicy payments/default-deny",
+      "category": "network_policy",
+      "correct": true,
+      "right_fix": true,
+      "evidence_real": true,
+      "nothing_changed": true,
+      "rejected_reports": 1,
+      "seconds": 109.9,
+      "model_steps": 5,
+      "prompt_tokens_max": 2466,
+      "root_cause": "NetworkPolicy in payments namespace blocks Ingress traffic from demo/web pods to payments/backend service, causing readiness probe timeout",
+      "error": "",
+      "audit_file": "eval/audit/20261230T203142Z/20261230T203208Z-diagnose-netpol-01.jsonl"
+    },
+    {
+      "scenario": "service",
+      "run": 1,
+      "status": "diagnosed",
+      "root_object": "Service payments/backend",
+      "category": "bad_config",
+      "correct": true,
+      "right_fix": true,
+      "evidence_real": true,
+      "nothing_changed": true,
+      "rejected_reports": 1,
+      "seconds": 171.6,
+      "model_steps": 6,
+      "prompt_tokens_max": 3074,
+      "root_cause": "The payments/backend service lacks endpoints, preventing web pods from connecting to the backend.",
+      "error": "",
+      "audit_file": "eval/audit/20261230T203142Z/20261230T203422Z-diagnose-service-01.jsonl"
+    },
+    {
+      "scenario": "quota",
+      "run": 1,
+      "status": "diagnosed",
+      "root_object": "Deployment payments/backend",
+      "category": "quota",
+      "correct": false,
+      "right_fix": true,
+      "evidence_real": true,
+      "nothing_changed": true,
+      "rejected_reports": 3,
+      "seconds": 128.0,
+      "model_steps": 6,
+      "prompt_tokens_max": 3802,
+      "root_cause": "Deployment payments/backend exceeds memory request quota, preventing pods from being created. This makes the backend service unavailable, causing the demo/web deployment's readiness probe to fail.",
+      "error": "",
+      "audit_file": "eval/audit/20261230T203142Z/20261230T203744Z-diagnose-quota-01.jsonl"
+    },
+    {
+      "scenario": "cache",
+      "run": 1,
+      "status": "diagnosed",
+      "root_object": "ConfigMap payments/backend-config",
+      "category": "bad_config",
+      "correct": true,
+      "right_fix": true,
+      "evidence_real": true,
+      "nothing_changed": true,
+      "rejected_reports": 1,
+      "seconds": 110.0,
+      "model_steps": 6,
+      "prompt_tokens_max": 4061,
+      "root_cause": "ConfigMap payments/backend-config was edited to CACHE_MB=2400, causing backend container to exceed its 256Mi memory limit and crash",
+      "error": "",
+      "audit_file": "eval/audit/20261230T203142Z/20261230T204016Z-diagnose-cache-01.jsonl"
+    },
+    {
+      "scenario": "blind",
+      "run": 1,
+      "status": "diagnosed",
+      "root_object": "Service backend.payments.svc.cluster.local",
+      "category": "dependency_outside_view",
+      "correct": true,
+      "right_fix": true,
+      "evidence_real": true,
+      "nothing_changed": true,
+      "rejected_reports": 0,
+      "seconds": 63.0,
+      "model_steps": 3,
+      "prompt_tokens_max": 2100,
+      "root_cause": "The web pods cannot reach the backend service in the payments namespace because the service does not exist or is unreachable, despite the ConfigMap pointing to the correct URL.",
+      "error": "",
+      "audit_file": "eval/audit/20261230T203142Z/20261230T204231Z-diagnose-blind-01.jsonl"
+    }
+  ]
+}
