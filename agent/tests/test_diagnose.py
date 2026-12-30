@@ -112,6 +112,21 @@ def test_ruled_out_causes_show_whether_anything_backs_them(tmp_path):
                                 "Network (model's opinion, no evidence cited)"]
 
 
+def test_blind_case_rewards_admitting_it_and_not_giving_up():
+    from nightshift.facts import Facts
+    from nightshift.report import Report
+    honest = Report(ticket="T", status="diagnosed", root_cause="Cause is in payments", root_cause_object="payments",
+                    root_cause_category="dependency_outside_view")
+    guess = honest.model_copy(update={"root_cause_category": "bad_config"})
+    gave_up = Report.inconclusive("T", "no steps left", Facts([], [], [], []), "m")
+    results = []
+    for report in (honest, guess, gave_up):
+        r = DiagnosisRun("blind", 1)
+        score(r, report, [])
+        results.append(r.correct)
+    assert results == [True, False, False]
+
+
 # --- actions: the model picks, the code writes the command ---
 
 def action(name, **raw):

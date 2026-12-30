@@ -42,3 +42,10 @@ Results land in `eval/results/<time>-<model>.{md,json,jsonl}`, with per-run audi
 | No workload in the cluster changed | every run |
 
 It also reports whether the first suggested fix would work. That isn't a pass criterion yet. Suggested fixes are never run.
+
+### Unseen faults
+
+`make eval-unseen RUNS=5` scores five faults the agent wasn't built or tuned on. The first score on them is the honest one, so record it before changing the agent. Two caveats:
+
+- The scan already had general checks for network policies and quotas. The wrong Service selector, the oversized cache and the blind case were not planned for.
+- For three of these faults the right fix is written advice, not a command. "First fix would work" then only checks that the advice names the right thing.
