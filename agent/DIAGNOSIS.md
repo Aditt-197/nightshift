@@ -47,7 +47,7 @@ All three use the same ticket. `make eval-diagnose RUNS=10` scores them. Use `RU
 
 **Why not give the model kubectl and let it work?** Lookups have one right answer, and code gets them right every time for free. The model's part is judging which facts explain the symptom. A small model has a small context window, so a short list of facts also works better than pages of raw output.
 
-**How do you know it isn't making things up?** Every fact and tool result has an id, and the model must cite ids. The code prints the text behind each id. A quote from a tool result must match it word for word. Anything else is sent back. This proves the evidence is real. It does not prove the conclusion is right, which is what the eval measures.
+**How do you know it isn't making things up?** Every fact and tool result has an id, and the model must cite ids. The code prints the text behind each id. A quote from a tool result must match it word for word. Anything else is sent back. Ruled-out causes with nothing behind them are kept but labelled as the model's opinion. This proves the evidence is real. It does not prove the conclusion is right, which is what the eval measures.
 
 **Could it suggest a dangerous command?** The model never writes commands. It picks an action type, a target and a value. The code checks them against the live cluster and writes the command: a rollback must name a revision that exists, and a scale must change something. Advice outside those types appears as text with no command.
 

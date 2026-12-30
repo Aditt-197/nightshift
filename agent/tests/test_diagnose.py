@@ -103,6 +103,15 @@ def test_unreadable_cluster_is_inconclusive(tmp_path):
     assert report.status == "inconclusive" and "could be read" in report.root_cause
 
 
+def test_ruled_out_causes_show_whether_anything_backs_them(tmp_path):
+    items = [{"cause": "Bad rollout", "why_not": "one revision", "evidence_id": "C1"},
+             {"cause": "DNS", "why_not": "seems fine", "evidence_id": "F99"}, "Network"]
+    report, _, _ = run([IDEAS, LOOK, [C("submit_report", form(ruled_out=items))]], tmp_path)
+    assert report.ruled_out == ["Bad rollout: one revision [C1]",
+                                "DNS: seems fine (model's opinion, no evidence cited)",
+                                "Network (model's opinion, no evidence cited)"]
+
+
 # --- actions: the model picks, the code writes the command ---
 
 def action(name, **raw):

@@ -20,8 +20,21 @@ from pydantic import BaseModel, ValidationError
 from .facts import Facts, Key, Snapshot, label, revision_of
 from .redact import MASK, redact, redact_value
 
-CATEGORIES = ["scaled_down", "memory_limit", "bad_config", "bad_image", "app_crash", "network_policy", "quota",
-              "storage", "node", "dependency_outside_view", "unknown"]
+# Pick the label by what has to change to fix it. The model sees these definitions:
+# without them, "someone lowered a limit" fits both memory_limit and bad_config.
+CATEGORIES = {
+    "scaled_down": "a workload was scaled to too few replicas",
+    "memory_limit": "a container's memory limit is too low for what it needs, including when someone lowered it",
+    "bad_config": "a wrong value in a ConfigMap, env var or argument (not a resource limit, replica count or image)",
+    "bad_image": "the image is wrong, missing or can't be pulled",
+    "app_crash": "the application itself fails, with correct configuration and enough resources",
+    "network_policy": "a NetworkPolicy blocks traffic that should be allowed",
+    "quota": "a namespace quota stops pods from being created",
+    "storage": "a volume is missing, stuck or full",
+    "node": "a node is down or short of resources",
+    "dependency_outside_view": "the evidence points to something in a namespace you can't read",
+    "unknown": "the evidence doesn't show a cause",
+}
 
 # type -> (who can do it, risk). "level 2" is the approved-fix permission level.
 ACTION_TYPES = {
@@ -40,7 +53,8 @@ REPORT_TOOL = {"type": "function", "function": {
         "root_cause_object": {"type": "string", "description":
                               "The one object where the problem started, written exactly as in the facts, "
                               "e.g. \"Deployment shop/cart\". Not the object that shows the symptom, unless they are the same."},
-        "root_cause_category": {"type": "string", "enum": CATEGORIES},
+        "root_cause_category": {"type": "string", "enum": list(CATEGORIES), "description":
+                                "; ".join(f"{k}: {v}" for k, v in CATEGORIES.items())},
         "root_cause": {"type": "string", "description": "One or two plain sentences: what is wrong and what caused it."},
         "causal_chain": {"type": "array", "items": {"type": "string"},
                          "description": "Short steps from the root cause to the symptom in the ticket."},
@@ -48,10 +62,16 @@ REPORT_TOOL = {"type": "function", "function": {
             "id": {"type": "string", "description": "Id of a fact (F1, L2, C3) or of a tool result (E1)."},
             "quote": {"type": "string", "description": "Only for E ids: words copied exactly from that result."}},
             "required": ["id"]}},
-        "ruled_out": {"type": "array", "items": {"type": "string"},
-                      "description": "Other causes you considered, each with why it doesn't fit."},
+        "ruled_out": {"type": "array", "description": "Other causes you considered.", "items": {
+            "type": "object", "properties": {
+                "cause": {"type": "string"},
+                "why_not": {"type": "string", "description": "Why it doesn't fit"},
+                "evidence_id": {"type": "string", "description": "Id of the fact or tool result that shows this"}},
+            "required": ["cause", "why_not"]}},
         "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
-        "actions": {"type": "array", "description": "Best first. At least one fix_now.", "items": {
+        "actions": {"type": "array", "description":
+                    "Best first. At least one fix_now, then one prevent_repeat if something could stop this happening again.",
+                    "items": {
             "type": "object", "properties": {
                 "purpose": {"type": "string", "enum": ["fix_now", "prevent_repeat"]},
                 "type": {"type": "string", "enum": list(ACTION_TYPES)},
@@ -115,13 +135,22 @@ class _Form(BaseModel):
     root_cause: str
     causal_chain: list[str]
     evidence: list[EvidenceRef]
-    ruled_out: list[str] = []
+    ruled_out: list[dict | str] = []
     confidence: Literal["low", "medium", "high"]
     actions: list[dict]
 
 
 def _squash(text: str) -> str:
     return " ".join(text.split()).lower()
+
+
+def _ruled_out(item: dict | str, known: set[str]) -> str:
+    """A ruled-out cause never blocks a report, but one with nothing behind it is labelled as such."""
+    if isinstance(item, str):
+        item = {"cause": item}
+    text = redact(": ".join(str(item[k]) for k in ("cause", "why_not") if item.get(k)))
+    rid = str(item.get("evidence_id") or "").strip("[] ")
+    return f"{text} [{rid}]" if rid in known else f"{text} (model's opinion, no evidence cited)"
 
 
 def find_object(snap: Snapshot, text: str) -> Key | None:
@@ -252,7 +281,7 @@ def check_report(args: dict, ticket: str, snap: Snapshot, facts: Facts, tool_res
         ticket=ticket, status="inconclusive" if unknown else "diagnosed", model=model,
         root_cause_object=label(root) if root else form.root_cause_object, root_cause_category=form.root_cause_category,
         root_cause=redact(form.root_cause), causal_chain=[redact(s) for s in form.causal_chain], evidence=evidence,
-        ruled_out=[redact(s) for s in form.ruled_out], confidence="low" if problems else form.confidence,
+        ruled_out=[_ruled_out(x, {*known, *tool_results}) for x in form.ruled_out], confidence="low" if problems else form.confidence,
         actions=sorted(actions, key=lambda a: a.purpose != "fix_now"), could_not_see=facts.blind_spots), problems
 
 
