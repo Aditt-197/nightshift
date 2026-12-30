@@ -49,3 +49,5 @@ It also reports whether the first suggested fix would work. That isn't a pass cr
 
 - The scan already had general checks for network policies and quotas. The wrong Service selector, the oversized cache and the blind case were not planned for.
 - For three of these faults the right fix is written advice, not a command. "First fix would work" then only checks that the advice names the right thing.
+
+**First score, Dec 30 2026 (qwen3:8b, one run each): 4/5.** It missed `quota`: it found that a quota was blocking the backend, but blamed the backend instead of the quota. The scan never named the quota object, so the scan now does. It also never showed what a Service selects, so `service` was right without direct evidence, and the scan now shows that too. From here on, `quota` and `service` are no longer unseen. The agent was not changed because of `netpol`, `cache` or `blind`.

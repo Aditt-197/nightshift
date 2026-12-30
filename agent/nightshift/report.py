@@ -206,6 +206,9 @@ def build_action(raw: dict, snap: Snapshot, symptom: Key | None) -> Action:
     elif a.type == "set_memory_limit":
         if not re.fullmatch(r"\d+(Ki|Mi|Gi)", value):
             raise ValueError("set_memory_limit needs value like 256Mi")
+        now = {c.get("resources", {}).get("limits", {}).get("memory") for c in obj["spec"]["template"]["spec"]["containers"]}
+        if now == {value}:
+            raise ValueError(f"the memory limit of {label(key)} is already {value}, so that changes nothing")
         cmd = ["set", "resources", ref, f"--limits=memory={value}"]
     else:
         k, eq, v = value.partition("=")

@@ -103,3 +103,31 @@ def test_node_health(condition, expected):
     def set_node(objects):
         objects["/nodes"][0]["status"]["conditions"] = [condition]
     assert ("Node sim has" in texts(facts_for("oom", change=set_node).findings)) is expected
+
+
+def test_quota_that_refused_a_pod_is_named_even_when_its_usage_is_zero():
+    def add(objects):
+        objects["payments/resourcequotas"] = [{"kind": "ResourceQuota", "metadata": {"name": "budget", "namespace": "payments"},
+                                               "status": {"hard": {"requests.memory": "8Mi"}, "used": {"requests.memory": "0"}}}]
+        objects["payments/deployments"][0]["status"]["conditions"] = [
+            {"type": "ReplicaFailure", "status": "True", "reason": "FailedCreate",
+             "message": 'pods "x" is forbidden: exceeded quota: budget, requested: requests.memory=16Mi'}]
+    assert "ResourceQuota payments/budget (limits: requests.memory 8Mi) is stopping Deployment payments/backend" \
+        in texts(facts_for("dependency", change=add).findings)
+
+
+@pytest.mark.parametrize("used,flagged", [("16Mi", True), ("8Mi", True), ("4Mi", False), ("8388608", True)])
+def test_quota_usage_is_compared_as_amounts_not_text(used, flagged):
+    def add(objects):
+        objects["payments/resourcequotas"] = [{"kind": "ResourceQuota", "metadata": {"name": "budget", "namespace": "payments"},
+                                               "status": {"hard": {"requests.memory": "8Mi"}, "used": {"requests.memory": used}}}]
+    assert ("is used up" in texts(facts_for("dependency", change=add).findings)) is flagged
+
+
+def test_service_with_a_selector_that_matches_nothing():
+    def retarget(objects):
+        objects["payments/services"][0]["spec"]["selector"] = {"app": "backend-v2"}
+    f = facts_for("dependency", change=retarget)
+    assert "Service payments/backend sends traffic to pods labelled app=backend-v2, but nothing in payments" in texts(f.findings)
+    assert "but nothing in" not in texts(facts_for("dependency").findings)       # scaled to 0 is not a wrong selector
+    assert "but nothing in" not in texts(facts_for("dependency", change=retarget, deny=("deployments",)).findings)
