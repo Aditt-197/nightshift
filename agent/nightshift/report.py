@@ -263,7 +263,7 @@ def render(r: Report) -> str:
     if r.causal_chain:
         out += ["", "HOW IT HAPPENED", *(f"  {i}. {s}" for i, s in enumerate(r.causal_chain, 1))]
     if r.actions:
-        out += ["", "ACTION ITEMS"]
+        out += ["", "ACTION ITEMS  (before running one, check `kubectl config current-context`)"]
         for i, a in enumerate(r.actions, 1):
             out += [f"  {i}. {a.title}  ({'fixes it now' if a.purpose == 'fix_now' else 'prevents a repeat'})",
                     f"     Why:  {a.why}", f"     Who:  {a.who}", f"     Risk: {a.risk}"]

@@ -7,6 +7,7 @@
 # The agent can't even see the payments namespace: it has to reason from what
 # it can see (probe failures mentioning backend.payments, no recent rollout).
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lab.sh"
 kubectl -n payments scale deployment backend --replicas=0
 # Readiness needs 2 failed probes 5s apart before a pod flips to unready,
 # so wait for that instead of letting `make status` look too early.

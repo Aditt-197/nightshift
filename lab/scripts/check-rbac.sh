@@ -2,6 +2,7 @@
 # Prove both identities' permissions are what we think they are.
 # Each line prints the expected answer and the real one; any mismatch fails.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lab.sh"
 as="system:serviceaccount:nightshift:nightshift-agent"
 fail=0
 

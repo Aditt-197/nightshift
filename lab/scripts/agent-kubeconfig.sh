@@ -4,6 +4,7 @@
 # The agent runs on your laptop for the POC; this is how it gets a least-privilege identity.
 # The token is short-lived (24h); re-run this script to refresh it.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lab.sh"
 cd "$(dirname "$0")/.."
 out="${1:-agent.kubeconfig}"
 sa="${2:-nightshift-agent}"

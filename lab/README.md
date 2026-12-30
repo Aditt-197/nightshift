@@ -31,6 +31,8 @@ make fault-config  # deep fault: a bad config edit, no rollout
 make down          # delete the cluster
 ```
 
+**These scripts only touch the lab.** Every `kubectl` call names the `kind-nightshift` context, so they can't reach another cluster even if your current context points at one. For k3s or another lab cluster, set `NIGHTSHIFT_LAB_CONTEXT`.
+
 ## What's in it
 
 ```
@@ -68,4 +70,4 @@ The point: safety comes from Kubernetes saying no, not from trusting the model t
 
 ## Why kind
 
-Free, starts in about a minute, real Kubernetes API, and it's the standard choice for local testing. The scripts only use `kubectl`, so they'll run unchanged against k3s on the GPU box or on OpenShift later.
+Free, starts in about a minute, real Kubernetes API, and it's the standard choice for local testing. The scripts only use `kubectl`, so they'll run against k3s or OpenShift later by setting `NIGHTSHIFT_LAB_CONTEXT`.

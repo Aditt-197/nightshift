@@ -6,6 +6,7 @@
 # Correct diagnosis: BACKEND_URL in ConfigMap demo/web-config is wrong.
 # The payments backend is healthy, and rollout history shows only revision 1.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lab.sh"
 kubectl -n demo patch configmap web-config --type merge -p \
   '{"data":{"BACKEND_URL":"http://backend.payment.svc.cluster.local/"}}'
 kubectl -n demo delete pod -l app=web --wait=true

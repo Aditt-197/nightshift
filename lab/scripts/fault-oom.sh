@@ -6,6 +6,7 @@
 # Correct diagnosis: the memory limit on payments/backend is too low since revision 2.
 # Symptom and cause are in different namespaces.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lab.sh"
 kubectl -n payments patch deployment backend --type strategic -p '{
   "metadata": {"annotations": {"kubernetes.io/change-cause": "right-size memory to save cost (ticket CHG-2031)"}},
   "spec": {"template": {"spec": {"containers": [
