@@ -4,5 +4,6 @@ __pycache__/
 .env
 *.kubeconfig
 /audit/
+/reports/
 *.egg-info/
 .pytest_cache/

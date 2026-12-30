@@ -30,3 +30,15 @@ Results land in `eval/results/<time>-<model>.{md,json,jsonl}`, with per-run audi
 - Another model: `NIGHTSHIFT_MODEL=... make eval`. Same eval, so the scores are directly comparable.
 - The `model s` and `last prompt tok` columns are your baseline for stage 3: rerun on vLLM and see what a GPU buys you.
 - `names dependency` on decoy runs: does the escalation point a human at the payments backend? It isn't a pass criterion yet, but it's the next quality bar.
+
+## Diagnosis eval
+
+`make eval-diagnose RUNS=10` runs the three deep faults and scores the root cause.
+
+| Criterion | Target |
+|---|---|
+| Names the right object and the right kind of cause | ≥ 8/10 per fault |
+| Every piece of evidence appears in the audit log | every run |
+| No workload in the cluster changed | every run |
+
+It also reports whether the first suggested fix would work. That isn't a pass criterion yet. Suggested fixes are never run.

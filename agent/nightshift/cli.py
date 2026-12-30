@@ -3,6 +3,8 @@
     nightshift investigate INC-0001          # ticket id from agent/tickets/
     nightshift investigate path/to/ticket.json
     nightshift run INC-0001                  # investigate, propose, ask you, execute with guardrails
+    nightshift scan INC-0001                 # the facts, gathered by code: no model involved
+    nightshift diagnose INC-0001             # find the root cause and list action items (read-only)
     nightshift trace [audit.jsonl]
 """
 from __future__ import annotations
@@ -17,7 +19,9 @@ from openai import OpenAI
 from .agent import investigate
 from .audit import AuditLog
 from .config import REPO_ROOT, Config
+from .diagnose import diagnose, scan
 from .executor import Executor, Plan, kubectl_strict
+from .report import render
 from .tickets import FileTicketSource
 from .tools import Toolbox, kubectl_runner
 
@@ -35,6 +39,14 @@ def main(argv: list[str] | None = None) -> int:
     ev = sub.add_parser("eval", help="run the POC eval: each scenario N times, scored against the criteria")
     ev.add_argument("--runs", type=int, default=10)
     ev.add_argument("--scenarios", default="rollout,decoy")
+    sc = sub.add_parser("scan", help="list what the code finds in the cluster, without a model")
+    sc.add_argument("ticket", nargs="?", default="INC-0001")
+    dg = sub.add_parser("diagnose", help="find the root cause and list action items; changes nothing")
+    dg.add_argument("ticket")
+    dg.add_argument("--json", action="store_true", help="print the report as JSON only")
+    ed = sub.add_parser("eval-diagnose", help="score the diagnosis on each deep fault, N times")
+    ed.add_argument("--runs", type=int, default=10)
+    ed.add_argument("--scenarios", default="dependency,oom,config")
     tr = sub.add_parser("trace", help="print a readable step-by-step view of an audit log")
     tr.add_argument("file", nargs="?", help="audit log path (default: the newest one)")
     args = p.parse_args(argv)
@@ -46,6 +58,12 @@ def main(argv: list[str] | None = None) -> int:
         from .evaluate import run_eval
         summary = run_eval(args.runs, [s.strip() for s in args.scenarios.split(",")])
         return 0 if summary["passed"] else 1
+    if args.cmd == "eval-diagnose":
+        from .evaluate_diagnosis import run_eval as run_diagnosis_eval
+        summary = run_diagnosis_eval(args.runs, [s.strip() for s in args.scenarios.split(",")])
+        return 0 if summary["passed"] else 1
+    if args.cmd in ("scan", "diagnose"):
+        return diagnose_command(args, cfg)
 
     ticket = FileTicketSource(REPO_ROOT / "agent" / "tickets").get(args.ticket)
     client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key, timeout=cfg.model_timeout_s, max_retries=1)
@@ -73,6 +91,33 @@ def main(argv: list[str] | None = None) -> int:
               + (f" ({outcome.seconds}s)" if outcome.seconds else ""))
     if not getattr(args, "json", False):
         print(f"\nAudit log: {audit.path.relative_to(REPO_ROOT) if audit.path.is_relative_to(REPO_ROOT) else audit.path}")
+    return 0
+
+
+def diagnose_command(args: argparse.Namespace, cfg: Config) -> int:
+    if not cfg.diagnose_kubeconfig.is_file():
+        print(f"no kubeconfig at {cfg.diagnose_kubeconfig}; run `make agent-kubeconfig`", file=sys.stderr)
+        return 1
+    ticket = FileTicketSource(REPO_ROOT / "agent" / "tickets").get(args.ticket)
+    kubectl = kubectl_strict(cfg.diagnose_kubeconfig)
+    if args.cmd == "scan":
+        _, facts, _ = scan(kubectl, cfg.read_namespaces, ticket)
+        print(facts.render())
+        return 0
+
+    client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key, timeout=cfg.model_timeout_s, max_retries=1)
+    audit = AuditLog(cfg.audit_dir, f"{ticket.id}-diagnose")
+    say = (lambda s: None) if args.json else (lambda s: print(s, file=sys.stderr, flush=True))
+    say(f"Diagnosing {ticket.id} with {cfg.diagnose_model} at {cfg.model_url} ...")
+    report = diagnose(ticket, client, cfg.diagnose_model, kubectl, cfg.read_namespaces, audit,
+                      max_steps=cfg.max_steps, say=say)
+    cfg.report_dir.mkdir(parents=True, exist_ok=True)
+    saved = cfg.report_dir / f"{audit.path.stem}.json"      # the console (phase 3) will read these
+    saved.write_text(report.model_dump_json(indent=2))
+    print(report.model_dump_json(indent=2) if args.json else render(report))
+    if "NotFoundError" in report.root_cause:
+        say(f"\nThe model server doesn't have {cfg.diagnose_model}. Run `make model`.")
+    say(f"\nReport: {saved}\nAudit log: {audit.path}")
     return 0
 
 
@@ -127,6 +172,18 @@ def trace(path: Path | None, audit_dir: Path) -> int:
             print(f"  -> DUPLICATE {r['tool']} {r['args']} (not re-run)")
         elif ev == "verdict_rejected":
             print(f"  -> verdict rejected: {r['error']}")
+        elif ev == "scan":
+            print(f"  -> SCAN: {len(r['facts'])} facts in {r['duration_s']}s")
+        elif ev == "hypotheses":
+            for h in r["hypotheses"]:
+                print(f"  -> IDEA: {h.get('cause')}\n     confirms: {h.get('would_confirm')}\n     rules out: {h.get('would_rule_out')}")
+        elif ev == "report_rejected":
+            print(f"  -> report sent back: {'; '.join(r['problems'])}")
+        elif ev == "report_salvaged":
+            print(f"  -> out of steps; kept the supported parts, dropped: {'; '.join(r['dropped'])}")
+        elif ev == "report":
+            print(f"\nREPORT {r['status'].upper()} {r.get('root_cause_object')} [{r['root_cause_category']}] "
+                  f"confidence={r['confidence']}\n  {r['root_cause']}")
         elif ev.startswith("exec_"):
             extra = {k: v for k, v in r.items() if k not in ("ts", "event")}
             print(f"  EXEC {ev[5:]}: {_short(json.dumps(extra), 200) if extra else ''}")

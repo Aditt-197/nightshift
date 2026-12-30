@@ -1,0 +1,61 @@
+# The diagnoser's identity: reads widely, writes nothing, anywhere.
+#
+# It is a separate account from nightshift-agent on purpose. The part that talks to
+# the model and reads untrusted logs should not be the part that can change things.
+#
+# What it can read is decided here, one RoleBinding per namespace. To let it see
+# another namespace, add a binding. It never gets Secrets.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nightshift-diagnoser
+  namespace: nightshift
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole            # a reusable rule set; it grants nothing until it is bound
+metadata:
+  name: nightshift-diagnose-read
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, events, services, configmaps, resourcequotas, persistentvolumeclaims]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: [get, list]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: nightshift-diagnoser, namespace: demo}
+subjects: [{kind: ServiceAccount, name: nightshift-diagnoser, namespace: nightshift}]
+roleRef: {kind: ClusterRole, name: nightshift-diagnose-read, apiGroup: rbac.authorization.k8s.io}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: nightshift-diagnoser, namespace: payments}
+subjects: [{kind: ServiceAccount, name: nightshift-diagnoser, namespace: nightshift}]
+roleRef: {kind: ClusterRole, name: nightshift-diagnose-read, apiGroup: rbac.authorization.k8s.io}
+---
+# Nodes don't live in a namespace, so node health needs its own cluster-wide binding.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: nightshift-node-read
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: nightshift-diagnoser-nodes}
+subjects: [{kind: ServiceAccount, name: nightshift-diagnoser, namespace: nightshift}]
+roleRef: {kind: ClusterRole, name: nightshift-node-read, apiGroup: rbac.authorization.k8s.io}

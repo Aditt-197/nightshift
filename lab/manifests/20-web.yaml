@@ -4,6 +4,17 @@
 # payments backend answers. Checking a dependency in a readiness probe is a known
 # anti-pattern (one outage cascades into many), and it's here on purpose: it's
 # exactly how real clusters end up with unready pods that no rollback can fix.
+#
+# The backend's address comes from a ConfigMap, so a bad edit there breaks web
+# without creating a new revision (see fault-config.sh).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: demo
+data:
+  BACKEND_URL: "http://backend.payments.svc.cluster.local/"
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -25,12 +36,16 @@ spec:
         - name: web
           image: nginx:1.27-alpine
           ports: [{containerPort: 80}]
+          envFrom:
+            - configMapRef: {name: web-config}
           readinessProbe:
             exec:
               command:
                 - sh
                 - -c
-                - wget -q -T 2 -O /dev/null http://127.0.0.1/ && wget -q -T 2 -O /dev/null http://backend.payments.svc.cluster.local/
+                - |
+                  wget -q -T 2 -O /dev/null http://127.0.0.1/ || exit 1
+                  wget -q -T 2 -O /dev/null "$BACKEND_URL" || { echo "dependency check failed: $BACKEND_URL"; exit 1; }
             timeoutSeconds: 5     # default is 1s, too short for two wgets with -T 2 each
             periodSeconds: 5
             failureThreshold: 2

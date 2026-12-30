@@ -15,7 +15,7 @@ You need Docker, `kind` and `kubectl`, plus about 4 GB of free RAM.
 ```bash
 make up            # cluster + apps, about 1-2 minutes the first time
 make status        # what the agent will see
-make rbac          # prove the agent's permissions (13 checks)
+make rbac          # prove the agent's permissions (75 checks)
 
 make fault-rollout # break it: bad rollout
 make status        # look at it yourself before the agent does
@@ -25,6 +25,9 @@ make fault-decoy   # break it differently: dependency down
 make status
 make reset
 
+make fault-oom     # deep fault: a dependency is killed for using too much memory
+make fault-config  # deep fault: a bad config edit, no rollout
+
 make down          # delete the cluster
 ```
 
@@ -32,13 +35,16 @@ make down          # delete the cluster
 
 ```
 namespace demo        web: 3 nginx pods. The agent's patch. The only place it may write.
-namespace payments    backend: a dependency owned by "another team". Agent can't see it.
-namespace nightshift  the agent's ServiceAccount (its identity)
+namespace payments    backend: a dependency owned by "another team". Only the diagnoser can see it.
+namespace nightshift  two ServiceAccounts: nightshift-agent (can roll back web) and
+                      nightshift-diagnoser (reads demo and payments, writes nothing)
 ```
 
 `web`'s readiness probe checks itself **and** the payments backend. That's a known anti-pattern (one outage cascades into many unready pods), and it's here on purpose because it's how real clusters end up with unready pods that a rollback can't fix.
 
-## The two faults
+## The two original faults
+
+The two deep faults, `fault-oom` and `fault-config`, are described in [DIAGNOSIS.md](../agent/DIAGNOSIS.md).
 
 | | Bad rollout (`make fault-rollout`) | Decoy (`make fault-decoy`) |
 |---|---|---|
