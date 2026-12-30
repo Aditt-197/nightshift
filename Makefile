@@ -1,5 +1,5 @@
 # nightshift lab shortcuts. Run `make help` to list them.
-.PHONY: help up down reset status rbac agent-kubeconfig fault-rollout fault-rollout-crash fault-decoy fault-oom fault-config agent-setup model scan diagnose eval-diagnose investigate run trace eval test bench-laptop
+.PHONY: help up down reset status rbac agent-kubeconfig fault-rollout fault-rollout-crash fault-decoy fault-oom fault-config agent-setup model scan diagnose eval-diagnose eval-unseen investigate run trace eval test bench-laptop
 
 help:            ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -43,6 +43,8 @@ diagnose:        ## find the root cause and list action items (read-only)
 	$(VENV)/bin/nightshift diagnose $(or $(TICKET),INC-0001)
 eval-diagnose:   ## score the diagnosis on the 3 deep faults: make eval-diagnose RUNS=10
 	$(VENV)/bin/nightshift eval-diagnose --runs $(or $(RUNS),10)
+eval-unseen:     ## score it on faults it wasn't built on: make eval-unseen RUNS=5
+	$(VENV)/bin/nightshift eval-diagnose --scenarios unseen --runs $(or $(RUNS),5)
 investigate:     ## run the agent on a ticket: make investigate TICKET=INC-0001
 	$(VENV)/bin/nightshift investigate $(or $(TICKET),INC-0001)
 run:             ## investigate + propose + ask you + execute with guardrails

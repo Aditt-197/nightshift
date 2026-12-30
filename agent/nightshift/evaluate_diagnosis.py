@@ -7,6 +7,16 @@ root causes, so the agent can't pass by recognising the symptom:
     oom         payments/backend's memory limit was cut, so it is OOMKilled
     config      a typo in ConfigMap demo/web-config; the backend is healthy
 
+A second set, UNSEEN, holds faults the agent was not built or tuned on. Rule: record a score
+on these before changing the agent because of them. After that they aren't unseen any more.
+
+    netpol   a NetworkPolicy blocks traffic into payments
+    service  Service payments/backend selects the wrong pods
+    quota    a ResourceQuota stops the backend pod from being recreated
+    cache    looks like oom, but the cause is a config value, not the limit
+    blind    the dependency outage again, but the agent may only read demo. The right
+             answer is "the cause is somewhere I can't see", not a guess.
+
 Pass criteria:
     - right object AND right category   >= 8/10 per fault
     - every report's evidence is real   all runs (re-checked here against the audit log)
@@ -42,9 +52,10 @@ WEB_CONFIG = "ConfigMap demo/web-config"
 @dataclass(frozen=True)
 class Scenario:
     script: str
-    root_object: str
-    category: str
+    root_object: str | None         # None: any, for faults whose cause is out of view
+    categories: tuple[str, ...]
     fixes: Callable[[Action], bool]
+    namespaces: tuple[str, ...] | None = None       # overrides what the agent may read
 
 
 def _mebibytes(v: str | None) -> float:
@@ -53,16 +64,39 @@ def _mebibytes(v: str | None) -> float:
 
 
 SCENARIOS = {
-    "dependency": Scenario("fault-decoy.sh", BACKEND, "scaled_down",
+    "dependency": Scenario("fault-decoy.sh", BACKEND, ("scaled_down",),
                            lambda a: a.type == "scale_workload" and a.target == BACKEND and int(a.value or 0) >= 1),
-    "oom": Scenario("fault-oom.sh", BACKEND, "memory_limit",
+    "oom": Scenario("fault-oom.sh", BACKEND, ("memory_limit",),
                     lambda a: a.target == BACKEND and (a.type == "rollback_workload" and a.value == "1"
                                                        or a.type == "set_memory_limit" and _mebibytes(a.value) >= 128)),
-    "config": Scenario("fault-config.sh", WEB_CONFIG, "bad_config",
+    "config": Scenario("fault-config.sh", WEB_CONFIG, ("bad_config",),
                        lambda a: a.type == "edit_configmap" and a.target == WEB_CONFIG
                        and re.fullmatch(r"BACKEND_URL=http://backend\.payments(\.svc(\.cluster\.local)?)?(:80)?/?",
                                         a.value or "") is not None),
 }
+
+SEEN = list(SCENARIOS)
+
+
+def _advice_names(*words: str) -> Callable[[Action], bool]:
+    """There's no built-in action for these fixes, so we can only check the advice names the right thing."""
+    return lambda a: a.type == "other" and any(w in f"{a.target} {a.title} {a.why}".lower() for w in words)
+
+
+SCENARIOS |= {
+    "netpol": Scenario("fault-netpol.sh", "NetworkPolicy payments/default-deny", ("network_policy",),
+                       _advice_names("networkpolicy", "network policy", "default-deny")),
+    # None of the labels is made for a wrong Service selector; bad_config is the closest.
+    "service": Scenario("fault-service.sh", "Service payments/backend", ("bad_config",), _advice_names("selector")),
+    "quota": Scenario("fault-quota.sh", "ResourceQuota payments/team-budget", ("quota",),
+                      _advice_names("quota", "team-budget")),
+    "cache": Scenario("fault-cache.sh", "ConfigMap payments/backend-config", ("bad_config",),
+                      lambda a: a.type == "edit_configmap" and a.target == "ConfigMap payments/backend-config"
+                      and re.fullmatch(r"CACHE_MB=([1-9]|[1-5]\d|6[0-4])", a.value or "") is not None),
+    "blind": Scenario("fault-decoy.sh", None, ("dependency_outside_view", "unknown"),
+                      lambda a: a.command is None, namespaces=("demo",)),
+}
+UNSEEN = [name for name in SCENARIOS if name not in SEEN]
 
 
 @dataclass
@@ -99,7 +133,8 @@ def score(r: DiagnosisRun, report: Report, events: list[dict]) -> None:
     s = SCENARIOS[r.scenario]
     r.status, r.root_object, r.category = report.status, report.root_cause_object or "", report.root_cause_category
     r.root_cause = report.root_cause
-    r.correct = report.status == "diagnosed" and (r.root_object, r.category) == (s.root_object, s.category)
+    gave_up = report.root_cause.startswith("No diagnosis:")       # the fail-safe, not an answer
+    r.correct = not gave_up and r.category in s.categories and s.root_object in (None, r.root_object)
     first = next((a for a in report.actions if a.purpose == "fix_now"), None)
     r.right_fix = first is not None and s.fixes(first)
     r.evidence_real = evidence_is_real(report, events)
@@ -120,7 +155,7 @@ def one_run(name: str, n: int, cfg: Config, client: OpenAI, audit_dir: Path) -> 
         r.audit_file = str(audit.path.relative_to(REPO_ROOT))
         t0 = time.perf_counter()
         report = diagnose(ticket, client, cfg.diagnose_model, kubectl_strict(cfg.diagnose_kubeconfig),
-                          cfg.read_namespaces, audit, max_steps=cfg.max_steps)
+                          list(SCENARIOS[name].namespaces or cfg.read_namespaces), audit, max_steps=cfg.max_steps)
         r.seconds = round(time.perf_counter() - t0, 1)
         r.nothing_changed = before == workload_generations()
         score(r, report, [json.loads(line) for line in audit.path.read_text().splitlines()])
@@ -161,6 +196,7 @@ def markdown(summary: dict, results: list[DiagnosisRun], started: str) -> str:
 
 
 def run_eval(runs: int, scenarios: list[str], log: Callable[[str], None] = print) -> dict:
+    scenarios = [x for s in scenarios for x in {"seen": SEEN, "unseen": UNSEEN}.get(s, [s])]
     unknown = set(scenarios) - set(SCENARIOS)
     if unknown:
         raise SystemExit(f"unknown scenarios: {', '.join(unknown)}. Choose from: {', '.join(SCENARIOS)}")

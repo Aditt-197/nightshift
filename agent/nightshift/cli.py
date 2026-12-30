@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     dg.add_argument("--json", action="store_true", help="print the report as JSON only")
     ed = sub.add_parser("eval-diagnose", help="score the diagnosis on each deep fault, N times")
     ed.add_argument("--runs", type=int, default=10)
-    ed.add_argument("--scenarios", default="dependency,oom,config")
+    ed.add_argument("--scenarios", default="seen", help="seen, unseen, or names separated by commas")
     tr = sub.add_parser("trace", help="print a readable step-by-step view of an audit log")
     tr.add_argument("file", nargs="?", help="audit log path (default: the newest one)")
     args = p.parse_args(argv)
