@@ -236,6 +236,15 @@ def container_problems(pod: dict) -> list[str]:
     return out
 
 
+_UNITS = {"m": 1e-3, "": 1, "k": 1e3, "M": 1e6, "G": 1e9, "T": 1e12, "Ki": 2**10, "Mi": 2**20, "Gi": 2**30, "Ti": 2**40}
+
+
+def quantity(text: str) -> float:
+    """Kubernetes amounts as plain numbers: "500m" -> 0.5, "8Mi" -> 8388608. Unknown formats -> -1."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([a-zA-Z]*)", str(text))
+    return float(m[1]) * _UNITS[m[2]] if m and m[2] in _UNITS else -1
+
+
 def find_problems(snap: Snapshot) -> list[Fact]:
     out: list[Fact] = []
     for key, node in snap.of("Node"):
@@ -275,14 +284,30 @@ def find_problems(snap: Snapshot) -> list[Fact]:
                         for e in s.get("endpoints") or [])
             if ready == 0:
                 out.append(Fact(f"{label(key)} has no ready endpoints, so calls to it fail", {key}))
+        selector = svc["spec"].get("selector")
+        blocked = any(b.startswith(("pods ", "deployments ", "statefulsets ", "daemonsets ")) and f"in {key[1]}:" in b
+                      for b in snap.blind_spots)
+        if selector and not blocked:
+            labels = [w["spec"]["template"]["metadata"].get("labels", {}) for k, w in snap.of(*WORKLOADS) if k[1] == key[1]]
+            labels += [p["metadata"].get("labels", {}) for k, p in snap.of("Pod") if k[1] == key[1]]
+            if not any(selector.items() <= have.items() for have in labels):
+                wanted = ", ".join(f"{k}={v}" for k, v in selector.items())
+                out.append(Fact(f"{label(key)} sends traffic to pods labelled {wanted}, but nothing in {key[1]} has "
+                                f"that label", {key}))
     for key, pvc in snap.of("PersistentVolumeClaim"):
         if pvc.get("status", {}).get("phase") != "Bound":
             out.append(Fact(f"{label(key)} is {pvc.get('status', {}).get('phase')}, not Bound", {key}))
     for key, q in snap.of("ResourceQuota"):
         hard, used = q.get("status", {}).get("hard", {}), q.get("status", {}).get("used", {})
+        # A quota can block pods while its usage reads 0, so also look for creations it refused.
+        for owner, w in snap.of(*WORKLOADS):
+            if owner[1] == key[1] and any(f"exceeded quota: {key[2]}," in c.get("message", "")
+                                          for c in w.get("status", {}).get("conditions", [])):
+                limits = ", ".join(f"{k} {v}" for k, v in hard.items())
+                out.append(Fact(f"{label(key)} (limits: {limits}) is stopping {label(owner)} from creating pods", {key, owner}))
         for res in hard:
-            if hard[res] != "0" and used.get(res) == hard[res]:
-                out.append(Fact(f"{label(key)}: {res} is fully used ({used[res]} of {hard[res]})", {key}))
+            if res in used and hard[res] != "0" and quantity(used[res]) >= quantity(hard[res]) > 0:
+                out.append(Fact(f"{label(key)}: {res} is used up ({used[res]} of {hard[res]})", {key}))
     for key, hpa in snap.of("HorizontalPodAutoscaler"):
         if hpa.get("status", {}).get("currentReplicas") == hpa["spec"].get("maxReplicas"):
             out.append(Fact(f"{label(key)} is at its maximum of {hpa['spec']['maxReplicas']} replicas", {key}))

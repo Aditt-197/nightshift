@@ -149,6 +149,7 @@ def test_rollback_and_config_commands():
     dict(type="scale_workload", target="Deployment payments/backend", value="1"),          # already 1
     dict(type="scale_workload", target="Service payments/backend", value="1"),
     dict(type="set_memory_limit", target="Deployment payments/backend", value="lots"),
+    dict(type="set_memory_limit", target="Deployment payments/backend", value="32Mi"),      # already 32Mi
     dict(type="edit_configmap", target="ConfigMap demo/web-config", value="NEW_KEY=x"),
     dict(type="delete_namespace", target="Deployment demo/web")])
 def test_bad_actions_are_refused(raw):

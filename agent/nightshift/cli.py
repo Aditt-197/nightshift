@@ -101,7 +101,11 @@ def diagnose_command(args: argparse.Namespace, cfg: Config) -> int:
     ticket = FileTicketSource(REPO_ROOT / "agent" / "tickets").get(args.ticket)
     kubectl = kubectl_strict(cfg.diagnose_kubeconfig)
     if args.cmd == "scan":
-        _, facts, _ = scan(kubectl, cfg.read_namespaces, ticket)
+        snap, facts, _ = scan(kubectl, cfg.read_namespaces, ticket)
+        if not snap.objects:        # don't let "found nothing wrong" and "couldn't look" read the same
+            print("Couldn't read anything from the cluster. Is it running? If the login expired, run "
+                  "`make agent-kubeconfig`.", file=sys.stderr)
+            return 1
         print(facts.render())
         return 0
 
