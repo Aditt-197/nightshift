@@ -109,7 +109,7 @@ def diagnose_command(args: argparse.Namespace, cfg: Config) -> int:
         print(facts.render())
         return 0
 
-    client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key, timeout=cfg.model_timeout_s, max_retries=1)
+    client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key, timeout=cfg.model_timeout_s, max_retries=0)     # diagnose() retries
     audit = AuditLog(cfg.audit_dir, f"{ticket.id}-diagnose")
     say = (lambda s: None) if args.json else (lambda s: print(s, file=sys.stderr, flush=True))
     say(f"Diagnosing {ticket.id} with {cfg.diagnose_model} at {cfg.model_url} ...")

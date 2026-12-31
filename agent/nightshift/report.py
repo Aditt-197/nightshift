@@ -75,7 +75,9 @@ REPORT_TOOL = {"type": "function", "function": {
                     "items": {
             "type": "object", "properties": {
                 "purpose": {"type": "string", "enum": ["fix_now", "prevent_repeat"]},
-                "type": {"type": "string", "enum": list(ACTION_TYPES)},
+                "type": {"type": "string", "enum": list(ACTION_TYPES), "description":
+                         "Use other for a change to anything else, such as a Service, NetworkPolicy, ResourceQuota or "
+                         "resource request, and say in the title what to change. edit_configmap is only for ConfigMaps."},
                 "target": {"type": "string", "description": "The object to change, written like root_cause_object."},
                 "value": {"type": "string", "description":
                           "scale_workload: number of replicas. rollback_workload: revision number. "
@@ -173,6 +175,10 @@ def build_action(raw: dict, snap: Snapshot, symptom: Key | None) -> Action:
         raise ValueError(f"unknown action type {a.type!r}")
     a.who, a.risk = ACTION_TYPES[a.type]
     a.title, a.why = redact(a.title), redact(a.why)
+    if a.type == "edit_configmap" and not re.match(r"\s*ConfigMap\b", a.target, re.I) and find_object(snap, a.target):
+        # "Change this Service's selector" filed under the wrong type is still good advice. We have no
+        # safe command for it, so it becomes written advice instead of going back to the model.
+        a.type, (a.who, a.risk) = "other", ACTION_TYPES["other"]
     if a.type == "other":
         a.value = redact(a.value) if a.value else None
         return a
@@ -215,6 +221,10 @@ def build_action(raw: dict, snap: Snapshot, symptom: Key | None) -> Action:
         k, eq, v = value.partition("=")
         if not eq or k not in obj.get("data", {}):
             raise ValueError(f"edit_configmap needs value = KEY=new value, with KEY one of {sorted(obj.get('data', {}))}")
+        if "\n" in v and "\n" not in obj["data"][k]:
+            raise ValueError(f"{k} is a single-line value. Change one KEY per action")
+        if re.fullmatch(r"\d+", obj["data"][k]) and not re.fullmatch(r"\d+", v):
+            raise ValueError(f"{k} is a plain number now ({obj['data'][k]}), so the new value must be one too")
         if obj["data"][k] == v:
             raise ValueError(f"{k} already has that value, so that changes nothing")
         if redact_value(k, v) != v:         # never print a secret into a command
@@ -300,6 +310,7 @@ def render(r: Report) -> str:
         for i, a in enumerate(r.actions, 1):
             out += [f"  {i}. {a.title}  ({'fixes it now' if a.purpose == 'fix_now' else 'prevents a repeat'})",
                     f"     Why:  {a.why}", f"     Who:  {a.who}", f"     Risk: {a.risk}"]
+            out += [f"     Set:  {a.value}"] if a.type == "other" and a.value else []
             out += [f"     {'Run:  ' if n == 0 else '      '}{line}" for n, line in enumerate((a.command or "").splitlines())]
             out += [f"     Check: {a.check}"] if a.check else []
     out += ["", "EVIDENCE", *(f"  [{e.id}] {e.text}" for e in r.evidence)]

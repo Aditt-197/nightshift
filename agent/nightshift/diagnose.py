@@ -56,6 +56,7 @@ HYPOTHESES_TOOL = {"type": "function", "function": {
         "required": ["cause", "would_confirm", "would_rule_out"]}}}, "required": ["hypotheses"]}}}
 
 MAX_REJECTIONS = 3
+MAX_ANSWER_TOKENS = 4096        # the longest good answer in 40 eval runs was 3,195, thinking included
 
 
 def scan(kubectl: Callable[[list[str]], str], namespaces: list[str], ticket: Ticket) -> tuple[Snapshot, Facts, Key | None]:
@@ -107,12 +108,24 @@ def diagnose(ticket: Ticket, client: OpenAI, model: str, kubectl: Callable[[list
         else:
             offered = tools.schemas() + [REPORT_TOOL]
 
-        t0 = time.perf_counter()
-        try:
-            resp = client.chat.completions.create(model=model, messages=messages, tools=offered, temperature=0)
-        except APIError as e:
-            audit.write("model_error", step=step, error=f"{type(e).__name__}: {e}", latency_s=round(time.perf_counter() - t0, 3))
-            return give_up(f"model unavailable ({type(e).__name__}: {str(e)[:200]})")
+        # A thinking model can get stuck in a loop and never answer. Asking again in exactly the same way
+        # invites the same loop, so an answer is capped and the second try gets some randomness.
+        for temperature in (0, 0.6):
+            t0, failed = time.perf_counter(), None
+            try:
+                resp = client.chat.completions.create(model=model, messages=messages, tools=offered,
+                                                      temperature=temperature, max_tokens=MAX_ANSWER_TOKENS)
+            except APIError as e:
+                failed = f"model unavailable ({type(e).__name__}: {str(e)[:200]})"
+            else:
+                if resp.choices[0].finish_reason != "length":
+                    break
+                failed = f"the model was still thinking after {MAX_ANSWER_TOKENS} tokens"
+            audit.write("model_error", step=step, error=failed, temperature=temperature,
+                        latency_s=round(time.perf_counter() - t0, 3))
+            say(f"  no answer: {failed}")
+        if failed:
+            return give_up(failed)
         msg = resp.choices[0].message
         audit.write("model_call", step=step, latency_s=round(time.perf_counter() - t0, 3),
                     usage=resp.usage.model_dump() if resp.usage else None, content=redact(msg.content or ""),

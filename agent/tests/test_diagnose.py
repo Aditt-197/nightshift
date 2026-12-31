@@ -2,7 +2,7 @@ import copy
 import json
 
 import pytest
-from conftest import FakeCall as C, FakeClient
+from conftest import CUT_OFF, FakeCall as C, FakeClient
 from test_facts import WEB, fake_kubectl
 
 from nightshift.audit import AuditLog
@@ -94,6 +94,22 @@ def test_last_two_steps_offer_only_the_report(tmp_path):
     assert [[t["function"]["name"] for t in r["tools"]] for r in client.requests[2:]] == [["submit_report"]] * 2
 
 
+def _timeout():
+    from types import SimpleNamespace
+
+    from openai import APITimeoutError
+    return APITimeoutError(request=SimpleNamespace(headers={}))
+
+
+@pytest.mark.parametrize("stuck", [lambda: CUT_OFF, _timeout])
+def test_a_stuck_model_gets_one_different_try(tmp_path, stuck):
+    report, events, client = run([IDEAS, stuck(), LOOK, [C("submit_report", form())]], tmp_path)
+    assert report.status == "diagnosed" and names(events).count("model_error") == 1
+    assert [r["temperature"] for r in client.requests] == [0, 0, 0.6, 0]
+    report, _, _ = run([IDEAS, stuck(), stuck()], tmp_path)
+    assert report.status == "inconclusive" and report.root_cause.startswith("No diagnosis:")
+
+
 def test_unreadable_cluster_is_inconclusive(tmp_path):
     from nightshift.executor import KubectlError
 
@@ -151,6 +167,8 @@ def test_rollback_and_config_commands():
     dict(type="set_memory_limit", target="Deployment payments/backend", value="lots"),
     dict(type="set_memory_limit", target="Deployment payments/backend", value="32Mi"),      # already 32Mi
     dict(type="edit_configmap", target="ConfigMap demo/web-config", value="NEW_KEY=x"),
+    dict(type="edit_configmap", target="ConfigMap payments/backend-config", value="CACHE_MB=256\nlabel=x"),
+    dict(type="edit_configmap", target="ConfigMap payments/backend-config", value="CACHE_MB=8; MEMORY=2Gi"),
     dict(type="delete_namespace", target="Deployment demo/web")])
 def test_bad_actions_are_refused(raw):
     with pytest.raises(ValueError):
@@ -161,6 +179,13 @@ def test_command_values_are_shell_safe():
     import shlex
     cmd = action("config", type="edit_configmap", target="ConfigMap demo/web-config", value="BACKEND_URL=x'; rm -rf / #").command
     assert json.loads(shlex.split(cmd.splitlines()[0])[-1]) == {"data": {"BACKEND_URL": "x'; rm -rf / #"}}
+
+
+def test_advice_filed_as_a_configmap_edit_becomes_written_advice():
+    a = action("oom", type="edit_configmap", target="Service payments/backend", value="selector: app=backend")
+    assert (a.type, a.command, a.value) == ("other", None, "selector: app=backend")
+    with pytest.raises(ValueError):         # a made-up object is still refused
+        action("oom", type="edit_configmap", target="Service payments/nope", value="a=b")
 
 
 def test_model_written_commands_are_ignored():

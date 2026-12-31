@@ -200,7 +200,7 @@ def run_eval(runs: int, scenarios: list[str], log: Callable[[str], None] = print
     if unknown:
         raise SystemExit(f"unknown scenarios: {', '.join(unknown)}. Choose from: {', '.join(SCENARIOS)}")
     cfg = Config.from_env()
-    client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key, timeout=cfg.model_timeout_s, max_retries=1)
+    client = OpenAI(base_url=cfg.model_url, api_key=cfg.api_key, timeout=cfg.model_timeout_s, max_retries=0)     # diagnose() retries
     started = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     stem = f"{started}-diagnose-{re.sub(r'[^A-Za-z0-9.-]', '-', cfg.diagnose_model)}"
