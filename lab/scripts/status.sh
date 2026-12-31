@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Quick look at the lab: the same evidence the agent will look at.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lab.sh"
 echo "--- pods (demo)";            kubectl -n demo get pods -o wide
 echo; echo "--- rollout history";   kubectl -n demo rollout history deploy/web
 echo; echo "--- deployment conditions"

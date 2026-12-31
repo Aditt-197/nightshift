@@ -9,6 +9,7 @@
 # pods keep serving and only the new pod is unready. The rollout is stuck, and
 # after 90s the Deployment reports ProgressDeadlineExceeded.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/_lab.sh"
 variant="${1:-image}"
 
 case "$variant" in

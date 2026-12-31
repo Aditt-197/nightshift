@@ -1,24 +1,53 @@
-# A stand-in for a dependency the demo app calls. The decoy fault takes this down.
+# A dependency the demo app calls, owned by "another team".
+#
+# On startup it loads a cache into memory (CACHE_MB, from its ConfigMap) and then
+# serves traffic, like a lot of real services do. That is what makes the
+# out-of-memory fault realistic: the memory it needs doesn't change, the limit does.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  namespace: payments
+data:
+  CACHE_MB: "24"
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: backend
   namespace: payments
+  annotations:
+    kubernetes.io/change-cause: "initial deploy (nginx 1.27, 256Mi limit)"
 spec:
   replicas: 1
+  strategy: {type: Recreate}      # single instance: the old pod stops before the new one starts
   selector:
     matchLabels: {app: backend}
   template:
     metadata:
       labels: {app: backend}
     spec:
+      terminationGracePeriodSeconds: 2
       containers:
         - name: backend
           image: nginx:1.27-alpine
+          command:
+            - sh
+            - -c
+            - |
+              echo "loading ${CACHE_MB} MB cache into memory"
+              CACHE=$(head -c "$((CACHE_MB * 1024 * 1024))" /dev/zero | tr '\0' x)
+              echo "cache loaded, starting server"
+              nginx -g 'daemon off;'
+          envFrom:
+            - configMapRef: {name: backend-config}
           ports: [{containerPort: 80}]
+          readinessProbe:
+            httpGet: {path: /, port: 80}
+            periodSeconds: 3
           resources:
             requests: {cpu: 10m, memory: 16Mi}
-            limits: {memory: 64Mi}
+            limits: {memory: 256Mi}
 ---
 apiVersion: v1
 kind: Service

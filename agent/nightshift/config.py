@@ -22,6 +22,11 @@ class Config:
     namespace: str      # the only namespace the agent looks at
     max_steps: int      # hard cap on tool calls per investigation
     audit_dir: Path
+    # diagnose (phase 1 of v2): a separate, read-only identity that can see more namespaces
+    diagnose_kubeconfig: Path
+    diagnose_model: str
+    read_namespaces: list[str]
+    report_dir: Path
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -35,4 +40,9 @@ class Config:
             namespace=e("NIGHTSHIFT_NAMESPACE", "demo"),
             max_steps=int(e("NIGHTSHIFT_MAX_STEPS", "12")),
             audit_dir=Path(e("NIGHTSHIFT_AUDIT_DIR", str(REPO_ROOT / "audit"))),
+            diagnose_kubeconfig=Path(e("NIGHTSHIFT_DIAGNOSE_KUBECONFIG", str(REPO_ROOT / "lab" / "diagnoser.kubeconfig"))),
+            # the same model as above, saved with a bigger context window (see agent/Modelfile)
+            diagnose_model=e("NIGHTSHIFT_MODEL", "nightshift-qwen3:8b"),
+            read_namespaces=[n.strip() for n in e("NIGHTSHIFT_READ_NAMESPACES", "demo,payments").split(",") if n.strip()],
+            report_dir=Path(e("NIGHTSHIFT_REPORT_DIR", str(REPO_ROOT / "reports"))),
         )

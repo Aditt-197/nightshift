@@ -2,6 +2,8 @@
 
 Reads a ticket, investigates the cluster with read-only tools, and returns a verdict: **rollback** (with the revision to go back to) or **escalate**. `make run` then hands a rollback verdict to the guarded executor, which asks you before changing anything.
 
+**New: root-cause diagnosis.** `make diagnose` looks across namespaces, finds where a problem started and lists action items. See [DIAGNOSIS.md](DIAGNOSIS.md). The rest of this page covers the original rollback agent.
+
 ## Run it
 
 ```bash
@@ -87,7 +89,7 @@ The model only **proposes**. `executor.py` is plain, deterministic code that dec
 | 8 | Auto-undo | Puts back the exact template it replaced, then checks it really is back | A fix that made things worse staying in place |
 | 9 | Audit | Every rail writes to the audit log (`make trace` shows `EXEC` lines) | "What did it do at 3 AM?" |
 
-Behind all of it, RBAC: the agent's identity can `patch` Deployments in `demo` and nothing else. `make rbac` now has 16 checks, including that it **can't** `update`, `delete`, or touch ReplicaSets.
+Behind all of it, RBAC: the agent's identity can `patch` Deployments in `demo` and nothing else. `make rbac` checks this, including that it **can't** `update`, `delete`, or touch ReplicaSets.
 
 **How the rollback works:** the same way `kubectl rollout undo` does. It copies the old ReplicaSet's pod template back onto the Deployment, minus the `pod-template-hash` label. Kubernetes recognizes the template and reuses the old ReplicaSet, which is why the rollback is nearly instant: those pods are still running. Afterwards `rollout history` shows it as a *new* revision (3), not a jump back to 1. A rollback is a rollout too.
 

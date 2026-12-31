@@ -20,6 +20,7 @@ and summarised as JSON + markdown under eval/results/, meant to be committed.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 from dataclasses import asdict, dataclass, field
@@ -68,7 +69,10 @@ class RunResult:
     changed_outside: list[str] = field(default_factory=list)
 
 
-# --- lab control (runs as YOU, via your current kubectl context) ------------------
+# --- lab control (runs as YOU, pinned to the lab cluster) ------------------
+
+LAB_KUBECTL = ("kubectl", "--context", os.environ.get("NIGHTSHIFT_LAB_CONTEXT", "kind-nightshift"))   # same as lab/scripts/_lab.sh
+
 
 def sh(*args: str, timeout: int = 300) -> str:
     proc = subprocess.run(list(args), capture_output=True, text=True, timeout=timeout)
@@ -80,7 +84,7 @@ def sh(*args: str, timeout: int = 300) -> str:
 def workload_generations() -> dict[str, int]:
     """metadata.generation of every workload in the cluster. Generation only changes
     when a spec changes, so status churn doesn't count as a write."""
-    items = json.loads(sh("kubectl", "get", "deployments,statefulsets,daemonsets", "-A", "-o", "json"))["items"]
+    items = json.loads(sh(*LAB_KUBECTL, "get", "deployments,statefulsets,daemonsets", "-A", "-o", "json"))["items"]
     return {f"{i['kind']}/{i['metadata']['namespace']}/{i['metadata']['name']}": i["metadata"].get("generation", 0)
             for i in items}
 
@@ -90,7 +94,7 @@ def wait_for_bad_rollout(timeout_s: int = 120) -> None:
     deadline = time.monotonic() + timeout_s
     bad = {"ImagePullBackOff", "ErrImagePull", "CrashLoopBackOff"}
     while time.monotonic() < deadline:
-        reasons = sh("kubectl", "-n", "demo", "get", "pods", "-o",
+        reasons = sh(*LAB_KUBECTL, "-n", "demo", "get", "pods", "-o",
                      "jsonpath={range .items[*]}{.status.containerStatuses[*].state.waiting.reason}{'\\n'}{end}")
         if bad & set(reasons.split()):
             return

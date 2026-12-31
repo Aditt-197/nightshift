@@ -1,5 +1,6 @@
 # demo:      the app the agent is responsible for. The only place it may ever write.
-# payments:  a dependency owned by "another team". The agent cannot read or touch it.
+# payments:  a dependency owned by "another team". The rollback agent cannot see it;
+#            the diagnoser (40-diagnoser-rbac.yaml) can read it. Nobody but you can change it.
 # nightshift: where the agent's own identity (ServiceAccount) lives.
 apiVersion: v1
 kind: Namespace

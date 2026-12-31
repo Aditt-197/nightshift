@@ -1,0 +1,8 @@
+# qwen3:8b with room to think. `make model` saves it as nightshift-qwen3:8b.
+#
+# On machines with under 24 GB of video memory, Ollama defaults to a 4,096-token context
+# window and silently drops the oldest text when a conversation outgrows it. A diagnosis
+# needs more than that, and what gets dropped first is the facts. The extra memory for
+# 16K is the KV cache: every token in the window keeps its attention state in RAM.
+FROM qwen3:8b
+PARAMETER num_ctx 16384
