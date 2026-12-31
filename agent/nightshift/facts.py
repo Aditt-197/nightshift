@@ -496,6 +496,16 @@ def find_changes(snap: Snapshot) -> list[Fact]:
         elif drift:
             add(None, f"{label(key)} differs from its manifest: {'; '.join(drift[:6])}", key)
 
+    for key, svc in snap.of("Service"):
+        applied = _last_applied(svc).get("spec")
+        now = svc["spec"].get("selector") or {}
+        drift = diff(applied.get("selector") or {}, now) if applied is not None else []
+        if drift:
+            edit = _managed(svc, lambda m: "f:selector" in m.get("fieldsV1", {}).get("f:spec", {}))
+            add(parse_time(edit["time"]) if edit else None,
+                f"{label(key)}: its selector (which pods get its traffic) was changed. "
+                f"Compared with its manifest: {'; '.join(drift[:6])}", key)
+
     for key, w in snap.of(*WORKLOADS):
         pods = [p for p in snap.pods_of(key) if _live(p)]
         lost = [parse_time(c.get("lastTransitionTime")) for p in pods for c in p.get("status", {}).get("conditions", [])
