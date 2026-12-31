@@ -131,3 +131,14 @@ def test_service_with_a_selector_that_matches_nothing():
     assert "Service payments/backend sends traffic to pods labelled app=backend-v2, but nothing in payments" in texts(f.findings)
     assert "but nothing in" not in texts(facts_for("dependency").findings)       # scaled to 0 is not a wrong selector
     assert "but nothing in" not in texts(facts_for("dependency", change=retarget, deny=("deployments",)).findings)
+
+
+def test_a_changed_service_selector_is_in_the_timeline():
+    def retarget(objects):
+        svc = objects["payments/services"][0]
+        svc["spec"]["selector"] = {"app": "backend-v2"}
+        svc["metadata"]["managedFields"] = [{"manager": "kubectl-patch", "time": "2026-12-30T01:00:00Z",
+                                             "fieldsV1": {"f:spec": {"f:selector": {}}}}]
+    changes = texts(facts_for("dependency", change=retarget).changes)
+    assert "01:00:00Z" in changes and "app: backend -> backend-v2" in changes
+    assert "its selector" not in texts(facts_for("dependency").changes)

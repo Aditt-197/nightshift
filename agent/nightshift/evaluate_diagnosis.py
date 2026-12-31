@@ -86,8 +86,7 @@ def _advice_names(*words: str) -> Callable[[Action], bool]:
 SCENARIOS |= {
     "netpol": Scenario("fault-netpol.sh", "NetworkPolicy payments/default-deny", ("network_policy",),
                        _advice_names("networkpolicy", "network policy", "default-deny")),
-    # None of the labels is made for a wrong Service selector; bad_config is the closest.
-    "service": Scenario("fault-service.sh", "Service payments/backend", ("bad_config",), _advice_names("selector")),
+    "service": Scenario("fault-service.sh", "Service payments/backend", ("service_routing",), _advice_names("selector")),
     "quota": Scenario("fault-quota.sh", "ResourceQuota payments/team-budget", ("quota",),
                       _advice_names("quota", "team-budget")),
     "cache": Scenario("fault-cache.sh", "ConfigMap payments/backend-config", ("bad_config",),

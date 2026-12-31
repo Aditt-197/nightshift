@@ -26,6 +26,7 @@ CATEGORIES = {
     "scaled_down": "a workload was scaled to too few replicas",
     "memory_limit": "a container's memory limit is too low for what it needs, including when someone lowered it",
     "bad_config": "a wrong value in a ConfigMap, env var or argument (not a resource limit, replica count or image)",
+    "service_routing": "a Service sends traffic to the wrong pods or port, because of its own selector or ports",
     "bad_image": "the image is wrong, missing or can't be pulled",
     "app_crash": "the application itself fails, with correct configuration and enough resources",
     "network_policy": "a NetworkPolicy blocks traffic that should be allowed",
